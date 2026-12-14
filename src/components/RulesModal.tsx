@@ -1,0 +1,118 @@
+import React, { useState } from 'react';
+import { ShieldAlert, Loader2, ArrowLeft } from 'lucide-react';
+
+interface RulesModalProps {
+  candidateName: string;
+  isStarting: boolean;
+  errorMessage: string | null;
+  onAgreeAndStart: () => void;
+  onCancel: () => void;
+}
+
+export const RulesModal: React.FC<RulesModalProps> = ({
+  candidateName,
+  isStarting,
+  errorMessage,
+  onAgreeAndStart,
+  onCancel,
+}) => {
+  const [agreed, setAgreed] = useState(false);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="rules-modal-title"
+      className="fixed inset-0 z-50 bg-[#F7F9F9] overflow-y-auto flex flex-col justify-between p-4 sm:p-6 lg:p-8"
+    >
+      <div className="max-w-2xl w-full mx-auto my-auto bg-white border border-slate-200 rounded-2xl p-6 sm:p-10 space-y-8">
+        <div className="space-y-3">
+          <div className="flex items-center gap-3 text-[#0F5257]">
+            <ShieldAlert className="w-6 h-6 shrink-0" aria-hidden="true" />
+            <span className="text-sm font-semibold">{candidateName}</span>
+          </div>
+          <h1
+            id="rules-modal-title"
+            className="text-2xl sm:text-3xl font-bold text-slate-900 leading-tight text-balance"
+          >
+            Qoidalar. Shu qoidalarga amal qiling:
+          </h1>
+        </div>
+
+        <ol className="space-y-4 text-base sm:text-lg text-slate-800 leading-relaxed">
+          <li className="flex items-start gap-3.5 p-4 rounded-xl bg-slate-50 border border-slate-200">
+            <span className="font-mono font-bold text-[#0F5257] tabular-nums shrink-0">1.</span>
+            <span>Sun&apos;iy intellektdan foydalanish mumkin emas.</span>
+          </li>
+          <li className="flex items-start gap-3.5 p-4 rounded-xl bg-slate-50 border border-slate-200">
+            <span className="font-mono font-bold text-[#0F5257] tabular-nums shrink-0">2.</span>
+            <span>Saytdan chiqish mumkin emas.</span>
+          </li>
+          <li className="flex items-start gap-3.5 p-4 rounded-xl bg-slate-50 border border-slate-200">
+            <span className="font-mono font-bold text-[#0F5257] tabular-nums shrink-0">3.</span>
+            <span>Screenshot olish mumkin emas.</span>
+          </li>
+          <li className="flex items-start gap-3.5 p-4 rounded-xl bg-slate-50 border border-slate-200">
+            <span className="font-mono font-bold text-[#0F5257] tabular-nums shrink-0">4.</span>
+            <span>
+              Berilgan vaqt: <strong className="font-mono tabular-nums text-slate-900">15:00</strong>{' '}
+              (vaqt tugaganda javoblar saytda avtomatik saqlanib qoladi).
+            </span>
+          </li>
+        </ol>
+
+        {errorMessage && (
+          <div
+            role="alert"
+            className="p-4 rounded-xl bg-red-50 border border-red-200 text-sm sm:text-base font-medium text-red-700"
+          >
+            {errorMessage}
+          </div>
+        )}
+
+        <div className="pt-2 border-t border-slate-200 space-y-5">
+          <label className="min-h-[48px] flex items-center gap-3.5 cursor-pointer select-none py-1">
+            <input
+              type="checkbox"
+              checked={agreed}
+              disabled={isStarting}
+              onChange={(e) => setAgreed(e.target.checked)}
+              className="w-6 h-6 rounded border-slate-300 text-[#0F5257] accent-[#0F5257] cursor-pointer shrink-0"
+            />
+            <span className="text-base sm:text-lg font-semibold text-slate-900">
+              Qoidalarga roziman
+            </span>
+          </label>
+
+          <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-3">
+            <button
+              type="button"
+              disabled={isStarting}
+              onClick={onCancel}
+              className="min-h-[48px] px-5 py-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              <span>Ortga</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!agreed || isStarting}
+              onClick={onAgreeAndStart}
+              className="flex-1 min-h-[52px] px-6 py-3 rounded-xl bg-[#0F5257] hover:bg-[#0A3D41] disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-semibold text-base sm:text-lg inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              {isStarting ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+                  <span>Boshlanmoqda...</span>
+                </>
+              ) : (
+                <span>Boshlash</span>
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

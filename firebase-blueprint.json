@@ -1,0 +1,105 @@
+{
+  "entities": {
+    "CandidateResult": {
+      "title": "CandidateResult",
+      "description": "Nomzodning ro'yxatdan o'tish ma'lumotlari, 20 ta savol javobi, test holati va ogohlantirishlar jurnali.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Nomzodning ism va familiyasi (kamida 2 so'z).",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "age": {
+          "type": "integer",
+          "description": "Nomzodning yoshi (15 dan 25 gacha)."
+        },
+        "telegram": {
+          "type": "string",
+          "description": "Telegram username (@ bilan boshlanadi).",
+          "minLength": 6,
+          "maxLength": 33,
+          "pattern": "^@[a-zA-Z0-9_]{5,32}$"
+        },
+        "region": {
+          "type": "string",
+          "description": "O'zbekistonning 14 ta viloyatidan biri.",
+          "minLength": 3,
+          "maxLength": 80
+        },
+        "district": {
+          "type": "string",
+          "description": "Tuman yoki shahar nomi.",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "answers": {
+          "type": "string",
+          "description": "20 ta belgi (A, B, C, D yoki -).",
+          "minLength": 20,
+          "maxLength": 20,
+          "pattern": "^[ABCD-]{20}$"
+        },
+        "status": {
+          "type": "string",
+          "description": "Test holati.",
+          "enum": ["jarayonda", "topshirildi", "vaqt tugadi", "chiqib ketgan"]
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Test boshlangan server vaqti."
+        },
+        "finishedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Test yakunlangan server vaqti."
+        },
+        "warnings": {
+          "type": "array",
+          "description": "Qoidabuzarlik va ogohlantirishlar ro'yxati (maksimum 50 ta)."
+        }
+      },
+      "required": [
+        "name",
+        "age",
+        "telegram",
+        "region",
+        "district",
+        "answers",
+        "status",
+        "startedAt",
+        "finishedAt",
+        "warnings"
+      ]
+    },
+    "ServerClock": {
+      "title": "ServerClock",
+      "description": "Test taymerini server vaqtiga sinxronlash uchun vaqtinchalik yozuv.",
+      "type": "object",
+      "properties": {
+        "ts": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore serverTimestamp qiymati."
+        }
+      },
+      "required": ["ts"]
+    }
+  },
+  "firestore": {
+    "/results/{resultId}": {
+      "schema": {
+        "$ref": "#/entities/CandidateResult"
+      },
+      "description": "Nomzodlarning shaxsiyat testi natijalari (hujjat ID = kichik harfdagi telegram username)."
+    },
+    "/server_clocks/{clockId}": {
+      "schema": {
+        "$ref": "#/entities/ServerClock"
+      },
+      "description": "Qurilma soatidan mustaqil server vaqtini olish uchun sinxronizatsiya yozuvlari."
+    }
+  }
+}

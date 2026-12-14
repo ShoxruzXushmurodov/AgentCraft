@@ -1,0 +1,6 @@
+{
+  "name": "AgentCraft testi",
+  "description": "AI Agent loyihasi jamoasiga nomzodlar uchun shaxsiyat testi va natijalar boshqaruvi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

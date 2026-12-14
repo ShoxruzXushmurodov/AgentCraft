@@ -1,0 +1,142 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'pirnazarovshoxruz567@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isValidResultId(id) {
+      return id is string
+        && id.size() >= 5
+        && id.size() <= 32
+        && id.matches('^[a-z0-9_]+$');
+    }
+
+    function isValidClockId(id) {
+      return id is string
+        && id.size() >= 8
+        && id.size() <= 64
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidResult(data) {
+      return data.keys().hasAll([
+          'name',
+          'age',
+          'telegram',
+          'region',
+          'district',
+          'answers',
+          'status',
+          'startedAt',
+          'finishedAt',
+          'warnings'
+        ])
+        && data.keys().hasOnly([
+          'name',
+          'age',
+          'telegram',
+          'region',
+          'district',
+          'answers',
+          'status',
+          'startedAt',
+          'finishedAt',
+          'warnings'
+        ])
+        && data.name is string && data.name.size() >= 3 && data.name.size() <= 120
+        && data.age is int && data.age >= 15 && data.age <= 25
+        && data.telegram is string && data.telegram.size() >= 6 && data.telegram.size() <= 33
+        && data.telegram.matches('^@[a-zA-Z0-9_]{5,32}$')
+        && data.region is string && data.region.size() >= 3 && data.region.size() <= 80
+        && data.district is string && data.district.size() >= 2 && data.district.size() <= 100
+        && data.answers is string && data.answers.size() == 20
+        && data.answers.matches('^[ABCD\\-]{20}$')
+        && data.status is string
+        && data.status in ['jarayonda', 'topshirildi', 'vaqt tugadi', 'chiqib ketgan']
+        && data.startedAt is timestamp
+        && (data.finishedAt == null || data.finishedAt is timestamp)
+        && data.warnings is list
+        && data.warnings.size() <= 50
+        && (
+          data.warnings.size() == 0
+          || (
+            data.warnings[0] is string
+            && data.warnings[0].size() <= 200
+            && data.warnings[data.warnings.size() - 1] is string
+            && data.warnings[data.warnings.size() - 1].size() <= 200
+          )
+        );
+    }
+
+    match /results/{resultId} {
+      allow get: if isValidResultId(resultId) && isAdmin();
+      allow list: if isAdmin();
+      allow delete: if isValidResultId(resultId) && isAdmin();
+
+      allow create: if isValidResultId(resultId)
+        && isValidResult(incoming())
+        && incoming().status == 'jarayonda'
+        && incoming().startedAt == request.time
+        && incoming().finishedAt == null
+        && incoming().answers == '--------------------'
+        && incoming().warnings.size() == 0
+        && incoming().telegram.lower() == ('@' + resultId);
+
+      allow update: if isValidResultId(resultId)
+        && isValidResult(incoming())
+        && existing().status == 'jarayonda'
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'answers',
+          'finishedAt',
+          'warnings'
+        ])
+        && incoming().name == existing().name
+        && incoming().age == existing().age
+        && incoming().telegram == existing().telegram
+        && incoming().region == existing().region
+        && incoming().district == existing().district
+        && incoming().startedAt == existing().startedAt
+        && (
+          (incoming().status == 'jarayonda' && incoming().finishedAt == null)
+          || (
+            incoming().status in ['topshirildi', 'vaqt tugadi', 'chiqib ketgan']
+            && incoming().finishedAt == request.time
+          )
+        );
+    }
+
+    match /server_clocks/{clockId} {
+      allow get: if isValidClockId(clockId);
+      allow list: if false;
+      allow create: if isValidClockId(clockId)
+        && incoming().keys().hasAll(['ts'])
+        && incoming().keys().hasOnly(['ts'])
+        && incoming().ts == request.time;
+      allow update, delete: if false;
+    }
+  }
+}
