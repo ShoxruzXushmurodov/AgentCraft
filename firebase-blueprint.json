@@ -2,7 +2,7 @@
   "entities": {
     "CandidateResult": {
       "title": "CandidateResult",
-      "description": "Nomzodning ro'yxatdan o'tish ma'lumotlari, 20 ta savol javobi, test holati va ogohlantirishlar jurnali.",
+      "description": "Nomzodning ro'yxatdan o'tish ma'lumotlari, test javoblari, holati va ogohlantirishlar jurnali.",
       "type": "object",
       "properties": {
         "name": {
@@ -13,7 +13,7 @@
         },
         "age": {
           "type": "integer",
-          "description": "Nomzodning yoshi (15 dan 25 gacha)."
+          "description": "Nomzodning yoshi (5 dan 120 gacha, cheklov olib tashlangan)."
         },
         "telegram": {
           "type": "string",
@@ -34,12 +34,24 @@
           "minLength": 2,
           "maxLength": 100
         },
+        "testId": {
+          "type": "string",
+          "description": "Topshirilayotgan test identifikatori.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "testTitle": {
+          "type": "string",
+          "description": "Topshirilayotgan test nomi.",
+          "minLength": 2,
+          "maxLength": 150
+        },
         "answers": {
           "type": "string",
-          "description": "20 ta belgi (A, B, C, D yoki -).",
-          "minLength": 20,
-          "maxLength": 20,
-          "pattern": "^[ABCD-]{20}$"
+          "description": "Savollar javoblari ketma-ketligi (A, B, C, D yoki -).",
+          "minLength": 1,
+          "maxLength": 50,
+          "pattern": "^[ABCD-]{1,50}$"
         },
         "status": {
           "type": "string",
@@ -67,11 +79,168 @@
         "telegram",
         "region",
         "district",
+        "testId",
+        "testTitle",
         "answers",
         "status",
         "startedAt",
         "finishedAt",
         "warnings"
+      ]
+    },
+    "CustomTest": {
+      "title": "CustomTest",
+      "description": "Admin tomonidan qo'shilgan test va uning savollari.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "durationMinutes": {
+          "type": "integer"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "questions": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["title", "description", "durationMinutes", "isActive", "questions", "createdAt", "updatedAt"]
+    },
+    "Course": {
+      "title": "Course",
+      "description": "Admin tomonidan qo'shilgan kurs va videodarsliklar ro'yxati.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "category": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "lessons": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["title", "description", "category", "lessons", "createdAt", "updatedAt"]
+    },
+    "SiteEvent": {
+      "title": "SiteEvent",
+      "description": "Admin tomonidan bildirishnoma sifatida qo'shiladigan hodisa va e'lonlar.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "message": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 2000
+        },
+        "type": {
+          "type": "string",
+          "enum": ["yangilik", "muhim", "ogohlantirish"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["title", "message", "type", "createdAt"]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Admin tomonidan tahrirlanadigan umumiy sayt sozlamalari va havolalari.",
+      "type": "object",
+      "properties": {
+        "siteName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "heroBadge": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "heroTitle": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 180
+        },
+        "heroDescription": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "adminTelegramUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "supportTelegramUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "supportYoutubeUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "supportGithubUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "footerText": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 150
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "siteName",
+        "heroBadge",
+        "heroTitle",
+        "heroDescription",
+        "adminTelegramUrl",
+        "supportTelegramUrl",
+        "supportYoutubeUrl",
+        "supportGithubUrl",
+        "footerText",
+        "updatedAt"
       ]
     },
     "ServerClock": {
@@ -81,8 +250,7 @@
       "properties": {
         "ts": {
           "type": "string",
-          "format": "date-time",
-          "description": "Firestore serverTimestamp qiymati."
+          "format": "date-time"
         }
       },
       "required": ["ts"]
@@ -93,7 +261,31 @@
       "schema": {
         "$ref": "#/entities/CandidateResult"
       },
-      "description": "Nomzodlarning shaxsiyat testi natijalari (hujjat ID = kichik harfdagi telegram username)."
+      "description": "Nomzodlarning test natijalari."
+    },
+    "/tests/{testId}": {
+      "schema": {
+        "$ref": "#/entities/CustomTest"
+      },
+      "description": "Admin tomonidan qo'shilgan testlar."
+    },
+    "/courses/{courseId}": {
+      "schema": {
+        "$ref": "#/entities/Course"
+      },
+      "description": "Admin tomonidan qo'shilgan kurslar va videodarsliklar."
+    },
+    "/events/{eventId}": {
+      "schema": {
+        "$ref": "#/entities/SiteEvent"
+      },
+      "description": "Hodisalar va bildirishnomalar."
+    },
+    "/settings/{settingId}": {
+      "schema": {
+        "$ref": "#/entities/SiteSettings"
+      },
+      "description": "Sayt sozlamalari (settings/site)."
     },
     "/server_clocks/{clockId}": {
       "schema": {

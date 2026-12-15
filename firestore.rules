@@ -27,11 +27,18 @@ service cloud.firestore {
         && request.auth.token.email_verified == true;
     }
 
+    function isValidGenericId(id) {
+      return id is string
+        && id.size() >= 2
+        && id.size() <= 80
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
     function isValidResultId(id) {
       return id is string
         && id.size() >= 5
-        && id.size() <= 32
-        && id.matches('^[a-z0-9_]+$');
+        && id.size() <= 80
+        && id.matches('^[a-z0-9_]{5,32}(__[a-zA-Z0-9_\\-]{1,40})?$');
     }
 
     function isValidClockId(id) {
@@ -48,6 +55,8 @@ service cloud.firestore {
           'telegram',
           'region',
           'district',
+          'testId',
+          'testTitle',
           'answers',
           'status',
           'startedAt',
@@ -60,6 +69,8 @@ service cloud.firestore {
           'telegram',
           'region',
           'district',
+          'testId',
+          'testTitle',
           'answers',
           'status',
           'startedAt',
@@ -67,13 +78,16 @@ service cloud.firestore {
           'warnings'
         ])
         && data.name is string && data.name.size() >= 3 && data.name.size() <= 120
-        && data.age is int && data.age >= 15 && data.age <= 25
+        && data.age is int && data.age >= 5 && data.age <= 120
         && data.telegram is string && data.telegram.size() >= 6 && data.telegram.size() <= 33
         && data.telegram.matches('^@[a-zA-Z0-9_]{5,32}$')
         && data.region is string && data.region.size() >= 3 && data.region.size() <= 80
         && data.district is string && data.district.size() >= 2 && data.district.size() <= 100
-        && data.answers is string && data.answers.size() == 20
-        && data.answers.matches('^[ABCD\\-]{20}$')
+        && data.testId is string && data.testId.size() >= 1 && data.testId.size() <= 40
+        && data.testId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.testTitle is string && data.testTitle.size() >= 2 && data.testTitle.size() <= 150
+        && data.answers is string && data.answers.size() >= 1 && data.answers.size() <= 50
+        && data.answers.matches('^[ABCD\\-]{1,50}$')
         && data.status is string
         && data.status in ['jarayonda', 'topshirildi', 'vaqt tugadi', 'chiqib ketgan']
         && data.startedAt is timestamp
@@ -91,6 +105,114 @@ service cloud.firestore {
         );
     }
 
+    function isValidCustomTest(data) {
+      return data.keys().hasAll([
+          'title',
+          'description',
+          'durationMinutes',
+          'isActive',
+          'questions',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title',
+          'description',
+          'durationMinutes',
+          'isActive',
+          'questions',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 150
+        && data.description is string && data.description.size() <= 1000
+        && data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 180
+        && data.isActive is bool
+        && data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 50
+        && data.questions[0] is map
+        && data.questions[data.questions.size() - 1] is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCourse(data) {
+      return data.keys().hasAll([
+          'title',
+          'description',
+          'category',
+          'lessons',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title',
+          'description',
+          'category',
+          'lessons',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 150
+        && data.description is string && data.description.size() <= 1500
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 80
+        && data.lessons is list && data.lessons.size() <= 50
+        && (
+          data.lessons.size() == 0
+          || (
+            data.lessons[0] is map
+            && data.lessons[data.lessons.size() - 1] is map
+          )
+        )
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEvent(data) {
+      return data.keys().hasAll(['title', 'message', 'type', 'createdAt'])
+        && data.keys().hasOnly(['title', 'message', 'type', 'createdAt'])
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 150
+        && data.message is string && data.message.size() >= 3 && data.message.size() <= 2000
+        && data.type is string && data.type in ['yangilik', 'muhim', 'ogohlantirish']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll([
+          'siteName',
+          'heroBadge',
+          'heroTitle',
+          'heroDescription',
+          'adminTelegramUrl',
+          'supportTelegramUrl',
+          'supportYoutubeUrl',
+          'supportGithubUrl',
+          'footerText',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'siteName',
+          'heroBadge',
+          'heroTitle',
+          'heroDescription',
+          'adminTelegramUrl',
+          'supportTelegramUrl',
+          'supportYoutubeUrl',
+          'supportGithubUrl',
+          'footerText',
+          'updatedAt'
+        ])
+        && data.siteName is string && data.siteName.size() >= 2 && data.siteName.size() <= 80
+        && data.heroBadge is string && data.heroBadge.size() <= 100
+        && data.heroTitle is string && data.heroTitle.size() >= 3 && data.heroTitle.size() <= 180
+        && data.heroDescription is string && data.heroDescription.size() <= 800
+        && data.adminTelegramUrl is string && data.adminTelegramUrl.size() <= 300
+        && data.supportTelegramUrl is string && data.supportTelegramUrl.size() <= 300
+        && data.supportYoutubeUrl is string && data.supportYoutubeUrl.size() <= 300
+        && data.supportGithubUrl is string && data.supportGithubUrl.size() <= 300
+        && data.footerText is string && data.footerText.size() >= 2 && data.footerText.size() <= 150
+        && data.updatedAt is timestamp;
+    }
+
     match /results/{resultId} {
       allow get: if isValidResultId(resultId) && isAdmin();
       allow list: if isAdmin();
@@ -101,9 +223,12 @@ service cloud.firestore {
         && incoming().status == 'jarayonda'
         && incoming().startedAt == request.time
         && incoming().finishedAt == null
-        && incoming().answers == '--------------------'
+        && incoming().answers.matches('^\\-+$')
         && incoming().warnings.size() == 0
-        && incoming().telegram.lower() == ('@' + resultId);
+        && (
+          resultId == incoming().telegram.lower()[1:incoming().telegram.size()]
+          || resultId == (incoming().telegram.lower()[1:incoming().telegram.size()] + '__' + incoming().testId)
+        );
 
       allow update: if isValidResultId(resultId)
         && isValidResult(incoming())
@@ -119,7 +244,10 @@ service cloud.firestore {
         && incoming().telegram == existing().telegram
         && incoming().region == existing().region
         && incoming().district == existing().district
+        && incoming().testId == existing().testId
+        && incoming().testTitle == existing().testTitle
         && incoming().startedAt == existing().startedAt
+        && incoming().answers.size() == existing().answers.size()
         && (
           (incoming().status == 'jarayonda' && incoming().finishedAt == null)
           || (
@@ -127,6 +255,62 @@ service cloud.firestore {
             && incoming().finishedAt == request.time
           )
         );
+    }
+
+    match /tests/{testId} {
+      allow get: if isValidGenericId(testId);
+      allow list: if true;
+      allow create: if isValidGenericId(testId)
+        && isAdmin()
+        && isValidCustomTest(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidGenericId(testId)
+        && isAdmin()
+        && isValidCustomTest(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidGenericId(testId) && isAdmin();
+    }
+
+    match /courses/{courseId} {
+      allow get: if isValidGenericId(courseId);
+      allow list: if true;
+      allow create: if isValidGenericId(courseId)
+        && isAdmin()
+        && isValidCourse(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidGenericId(courseId)
+        && isAdmin()
+        && isValidCourse(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidGenericId(courseId) && isAdmin();
+    }
+
+    match /events/{eventId} {
+      allow get: if isValidGenericId(eventId);
+      allow list: if true;
+      allow create: if isValidGenericId(eventId)
+        && isAdmin()
+        && isValidEvent(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isValidGenericId(eventId)
+        && isAdmin()
+        && isValidEvent(incoming())
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidGenericId(eventId) && isAdmin();
+    }
+
+    match /settings/{settingId} {
+      allow get: if settingId == 'site';
+      allow list: if false;
+      allow create, update: if settingId == 'site'
+        && isAdmin()
+        && isValidSiteSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
     }
 
     match /server_clocks/{clockId} {

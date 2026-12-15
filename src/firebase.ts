@@ -1,16 +1,33 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import {
+  collection,
   doc,
   getDoc,
   getDocFromServer,
+  getDocs,
   getFirestore,
+  limit,
+  orderBy,
+  query,
   serverTimestamp,
   setDoc,
   Timestamp,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
-import type { TestStatus } from './data/questions';
+import {
+  DEFAULT_SITE_SETTINGS,
+  DEFAULT_TEST_ID,
+  DEFAULT_TEST_TITLE,
+  type CourseItem,
+  type CourseLesson,
+  type EventType,
+  type QuestionItem,
+  type SiteEventItem,
+  type SiteSettingsData,
+  type TestDefinition,
+  type TestStatus,
+} from './data/questions';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -97,6 +114,8 @@ export interface ResultDocument {
   telegram: string;
   region: string;
   district: string;
+  testId: string;
+  testTitle: string;
   answers: string;
   status: TestStatus;
   startedAt: Timestamp | null;
@@ -104,8 +123,9 @@ export interface ResultDocument {
   warnings: string[];
 }
 
-export function getResultDocId(telegram: string): string {
-  return telegram.trim().replace(/^@/, '').toLowerCase();
+export function getResultDocId(telegram: string, testId: string = DEFAULT_TEST_ID): string {
+  const handle = telegram.trim().replace(/^@/, '').toLowerCase();
+  return testId === DEFAULT_TEST_ID ? handle : `${handle}__${testId}`;
 }
 
 export async function fetchServerClockMs(): Promise<number> {
@@ -176,5 +196,115 @@ export function sendKeepaliveStatusCommit(
     });
   } catch {
     // Best-effort keepalive transport on unload
+  }
+}
+
+export async function fetchSiteSettings(): Promise<SiteSettingsData> {
+  try {
+    const snap = await getDoc(doc(db, 'settings', 'site'));
+    if (!snap.exists()) return DEFAULT_SITE_SETTINGS;
+    const data = snap.data();
+    return {
+      siteName: String(data.siteName || DEFAULT_SITE_SETTINGS.siteName),
+      heroBadge: String(data.heroBadge || DEFAULT_SITE_SETTINGS.heroBadge),
+      heroTitle: String(data.heroTitle || DEFAULT_SITE_SETTINGS.heroTitle),
+      heroDescription: String(data.heroDescription || DEFAULT_SITE_SETTINGS.heroDescription),
+      adminTelegramUrl: String(data.adminTelegramUrl || DEFAULT_SITE_SETTINGS.adminTelegramUrl),
+      supportTelegramUrl: String(
+        data.supportTelegramUrl || DEFAULT_SITE_SETTINGS.supportTelegramUrl
+      ),
+      supportYoutubeUrl: String(data.supportYoutubeUrl || DEFAULT_SITE_SETTINGS.supportYoutubeUrl),
+      supportGithubUrl: String(data.supportGithubUrl || DEFAULT_SITE_SETTINGS.supportGithubUrl),
+      footerText: String(data.footerText || DEFAULT_SITE_SETTINGS.footerText),
+    };
+  } catch {
+    return DEFAULT_SITE_SETTINGS;
+  }
+}
+
+export async function fetchPublicEvents(): Promise<SiteEventItem[]> {
+  try {
+    const q = query(collection(db, 'events'), orderBy('createdAt', 'desc'), limit(50));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      const ts = data.createdAt instanceof Timestamp ? data.createdAt.toMillis() : Date.now();
+      return {
+        id: d.id,
+        title: String(data.title ?? ''),
+        message: String(data.message ?? ''),
+        type: (data.type as EventType) ?? 'yangilik',
+        createdAtMs: ts,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchPublicCourses(): Promise<CourseItem[]> {
+  try {
+    const q = query(collection(db, 'courses'), orderBy('createdAt', 'desc'), limit(50));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      const ts = data.createdAt instanceof Timestamp ? data.createdAt.toMillis() : Date.now();
+      const lessonsRaw = Array.isArray(data.lessons) ? data.lessons : [];
+      const lessons: CourseLesson[] = lessonsRaw.map((l: Record<string, unknown>, idx: number) => ({
+        id: String(l.id ?? `lesson-${idx + 1}`),
+        title: String(l.title ?? ''),
+        videoUrl: String(l.videoUrl ?? ''),
+        duration: String(l.duration ?? ''),
+        description: String(l.description ?? ''),
+      }));
+      return {
+        id: d.id,
+        title: String(data.title ?? ''),
+        description: String(data.description ?? ''),
+        category: String(data.category ?? 'Umumiy'),
+        lessons,
+        createdAtMs: ts,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchPublicTests(): Promise<TestDefinition[]> {
+  try {
+    const q = query(collection(db, 'tests'), orderBy('createdAt', 'desc'), limit(50));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      const rawQuestions = Array.isArray(data.questions) ? data.questions : [];
+      const questions: QuestionItem[] = rawQuestions.map(
+        (item: Record<string, unknown>, idx: number) => {
+          const opts = (item.options ?? {}) as Record<string, unknown>;
+          return {
+            id: typeof item.id === 'number' ? item.id : idx + 1,
+            group: String(item.group ?? 'Savol'),
+            text: String(item.text ?? ''),
+            options: {
+              A: String(opts.A ?? ''),
+              B: String(opts.B ?? ''),
+              C: String(opts.C ?? ''),
+              D: String(opts.D ?? ''),
+            },
+          };
+        }
+      );
+      return {
+        id: d.id,
+        title: String(data.title ?? DEFAULT_TEST_TITLE),
+        description: String(data.description ?? ''),
+        durationMinutes: Number(data.durationMinutes ?? 15),
+        isActive: Boolean(data.isActive ?? true),
+        isDefault: false,
+        questions,
+      };
+    });
+  } catch {
+    return [];
   }
 }

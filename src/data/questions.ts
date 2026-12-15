@@ -1,6 +1,7 @@
 export type AnswerLetter = 'A' | 'B' | 'C' | 'D';
 export type AnswerSlot = AnswerLetter | '-';
 export type TestStatus = 'jarayonda' | 'topshirildi' | 'vaqt tugadi' | 'chiqib ketgan';
+export type EventType = 'yangilik' | 'muhim' | 'ogohlantirish';
 
 export interface QuestionItem {
   id: number;
@@ -9,15 +10,77 @@ export interface QuestionItem {
   options: Record<AnswerLetter, string>;
 }
 
+export interface TestDefinition {
+  id: string;
+  title: string;
+  description: string;
+  durationMinutes: number;
+  isActive: boolean;
+  isDefault?: boolean;
+  questions: QuestionItem[];
+}
+
+export interface CourseLesson {
+  id: string;
+  title: string;
+  videoUrl: string;
+  duration: string;
+  description: string;
+}
+
+export interface CourseItem {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  lessons: CourseLesson[];
+  createdAtMs: number;
+}
+
+export interface SiteEventItem {
+  id: string;
+  title: string;
+  message: string;
+  type: EventType;
+  createdAtMs: number;
+}
+
+export interface SiteSettingsData {
+  siteName: string;
+  heroBadge: string;
+  heroTitle: string;
+  heroDescription: string;
+  adminTelegramUrl: string;
+  supportTelegramUrl: string;
+  supportYoutubeUrl: string;
+  supportGithubUrl: string;
+  footerText: string;
+}
+
 export const ADMIN_EMAIL = 'pirnazarovshoxruz567@gmail.com';
+export const DEFAULT_TEST_ID = 'agentcraft';
+export const DEFAULT_TEST_TITLE = 'AgentCraft shaxsiyat testi';
 export const TEST_DURATION_SECONDS = 15 * 60; // 15:00
 export const CRITICAL_TIME_SECONDS = 2 * 60; // oxirgi 2 daqiqa
+
+export const DEFAULT_SITE_SETTINGS: SiteSettingsData = {
+  siteName: 'AgentCraft testi',
+  heroBadge: 'AI Agent loyihasi jamoasi',
+  heroTitle: 'Shaxsiyat va yondashuv testi',
+  heroDescription:
+    "Ushbu test nomzodning muammolarga qarashi, jamoada ishlash uslubi va mas'uliyatini aniqlashga yordam beradi. Bu yerda to'g'ri yoki noto'g'ri javob yo'q — o'zingizga eng yaqin variantni tanlang.",
+  adminTelegramUrl: 'https://t.me/PirnazarovShoxruz',
+  supportTelegramUrl: 'https://t.me/Beruniy_davomchilari',
+  supportYoutubeUrl: 'https://youtube.com/@shoxruz_academy?si=6xOtXzUwHaw5Qlsn',
+  supportGithubUrl: 'https://github.com/ShoxruzXushmurodov',
+  footerText: 'Powered by Shoxruz Pirnazarov',
+};
 
 export const VALIDATION_LIMITS = {
   NAME_MIN: 3,
   NAME_MAX: 120,
-  AGE_MIN: 15,
-  AGE_MAX: 25,
+  AGE_MIN: 5,
+  AGE_MAX: 120,
   TELEGRAM_REGEX: /^@[a-zA-Z0-9_]{5,32}$/,
   DISTRICT_MIN: 2,
   DISTRICT_MAX: 100,
@@ -262,3 +325,14 @@ export const QUESTIONS: readonly QuestionItem[] = [
     },
   },
 ];
+
+export const DEFAULT_TEST_DEFINITION: TestDefinition = {
+  id: DEFAULT_TEST_ID,
+  title: DEFAULT_TEST_TITLE,
+  description:
+    "AI Agent loyihasi jamoasiga nomzodlar uchun 20 savollik shaxsiyat testi. To'g'ri yoki noto'g'ri javob yo'q.",
+  durationMinutes: 15,
+  isActive: true,
+  isDefault: true,
+  questions: [...QUESTIONS],
+};
