@@ -108,9 +108,21 @@ export async function fetchPublicMocks(): Promise<MockTest[]> {
         const directSnap = await getDoc(doc(db, 'mockTests', ONA_TILI_10_VARIANT_MOCK_ID));
         if (!directSnap.exists()) {
           list.push(ONA_TILI_10_VARIANT_MOCK);
+        } else {
+          const mapped = mapMockTestDoc(
+            directSnap.id,
+            directSnap.data() as Record<string, unknown>
+          );
+          if (mapped.status !== 'draft') {
+            list.push(mapped);
+          }
         }
-      } catch {
-        // Direct read denied for draft doc -> means it exists as draft, do not expose
+      } catch (directErr: unknown) {
+        const code = (directErr as { code?: string } | null)?.code;
+        if (code !== 'permission-denied') {
+          list.push(ONA_TILI_10_VARIANT_MOCK);
+        }
+        // permission-denied means document exists in Firestore with status == 'draft'
       }
     }
     return list;

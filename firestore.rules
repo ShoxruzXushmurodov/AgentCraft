@@ -410,7 +410,7 @@ service cloud.firestore {
     }
 
     match /mockTests/{mockId} {
-      allow get: if isValidGenericId(mockId) && (isAdmin() || existing().status != 'draft');
+      allow get: if isValidGenericId(mockId) && (isAdmin() || resource == null || existing().status != 'draft');
       allow list: if isAdmin() || existing().status != 'draft';
       allow create: if isValidGenericId(mockId) && isAdmin() && isValidMockTest(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidGenericId(mockId) && isAdmin() && isValidMockTest(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
