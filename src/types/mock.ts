@@ -1,4 +1,9 @@
 import type { Timestamp } from 'firebase/firestore';
+import type {
+  RaschConfig,
+  RaschGradeLabel,
+  RaschItemStat,
+} from '../../shared/rasch.ts';
 
 export type MockMode = 'jonli' | 'mashq';
 export type MockStatus = 'draft' | 'upcoming' | 'live' | 'closed';
@@ -64,6 +69,7 @@ export interface MockTest {
   startsAtMs?: number | null;
   liveStartedAtMs?: number | null;
   resultsPublished: boolean;
+  raschConfig?: RaschConfig;
   passages: MockPassage[];
   questions: MockQuestion[];
   createdAtMs?: number;
@@ -121,6 +127,31 @@ export interface MockResultDoc {
   totalScore?: number;
   questionGrades?: Record<string, MockQuestionGrade>;
   needsManualReview?: boolean;
+  // Rasch 1PL Analytics Fields
+  rawScore?: number;
+  maxRawScore?: number;
+  correctCount?: number;
+  incorrectCount?: number;
+  totalGradedQuestions?: number;
+  theta?: number;
+  thetaSe?: number;
+  raschScore?: number;
+  grade?: RaschGradeLabel;
+  isProvisional?: boolean;
+  personFitInfit?: number;
+  personFitOutfit?: number;
+}
+
+export interface MockItemAnalysisEntry {
+  order: number;
+  isCorrect: boolean;
+  isPartial?: boolean;
+  isUngraded?: boolean;
+  earned: number;
+  maxPoints: number;
+  difficultyB: number;
+  difficultyLabel: string;
+  isReliable: boolean;
 }
 
 export interface MockPublicResult {
@@ -132,6 +163,44 @@ export interface MockPublicResult {
   rank: number;
   totalParticipants: number;
   publishedAtMs: number;
+  // Rasch Public Breakdown (no answer keys)
+  raschEnabled?: boolean;
+  raschScore?: number;
+  grade?: RaschGradeLabel;
+  correctCount?: number;
+  incorrectCount?: number;
+  totalQuestions?: number;
+  theta?: number;
+  thetaSe?: number;
+  isProvisional?: boolean;
+  rawScore?: number;
+  maxRawScore?: number;
+  itemAnalysis?: MockItemAnalysisEntry[];
+}
+
+export interface MockCalibrationDoc {
+  mockId: string;
+  enabled: boolean;
+  isCalibrated: boolean;
+  isProvisional: boolean;
+  participantCount: number;
+  minSampleSize: number;
+  scaleMean: number;
+  scaleSlope: number;
+  thresholds: {
+    c: number;
+    cPlus: number;
+    b: number;
+    bPlus: number;
+    a: number;
+    aPlus: number;
+  };
+  personReliability: number;
+  cronbachAlpha: number;
+  meanTheta: number;
+  sdTheta: number;
+  itemStats: RaschItemStat[];
+  calibratedAtMs?: number;
 }
 
 export const DEFAULT_MOCK_SUBJECT: MockSubject = {

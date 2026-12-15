@@ -1,3 +1,4 @@
+import type { ServerMockScoreResponse } from '../mockFirebase';
 import type { MockAnswerValue } from '../types/mock';
 
 const MOCK_DRAFT_PREFIX = 'agentcraft_mock_draft_v1_';
@@ -19,6 +20,7 @@ export interface MockSubmissionLock {
   name: string;
   status: 'topshirildi' | 'vaqt tugadi';
   finishedAtMs: number;
+  serverSummary?: ServerMockScoreResponse | null;
 }
 
 export function saveMockDraft(snapshot: MockDraftSnapshot): void {

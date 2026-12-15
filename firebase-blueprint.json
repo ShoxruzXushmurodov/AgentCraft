@@ -105,6 +105,7 @@
         "startsAt": { "type": "string", "format": "date-time" },
         "liveStartedAt": { "type": "string", "format": "date-time" },
         "resultsPublished": { "type": "boolean" },
+        "raschConfig": { "type": "object" },
         "passages": { "type": "array" },
         "questions": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -125,7 +126,7 @@
     },
     "MockResult": {
       "title": "MockResult",
-      "description": "Ishtirokchining mock javoblari, ballari va ogohlantirishlari.",
+      "description": "Ishtirokchining mock javoblari, ballari, Rasch qobiliyat indeksi (theta) va ogohlantirishlari.",
       "type": "object",
       "properties": {
         "mockId": { "type": "string", "minLength": 2, "maxLength": 80 },
@@ -144,13 +145,25 @@
         "writtenScore": { "type": "number" },
         "totalScore": { "type": "number" },
         "questionGrades": { "type": "object" },
-        "needsManualReview": { "type": "boolean" }
+        "needsManualReview": { "type": "boolean" },
+        "rawScore": { "type": "number" },
+        "maxRawScore": { "type": "number" },
+        "correctCount": { "type": "integer" },
+        "incorrectCount": { "type": "integer" },
+        "totalGradedQuestions": { "type": "integer" },
+        "theta": { "type": "number" },
+        "thetaSe": { "type": "number" },
+        "raschScore": { "type": "number" },
+        "grade": { "type": "string", "maxLength": 40 },
+        "isProvisional": { "type": "boolean" },
+        "personFitInfit": { "type": "number" },
+        "personFitOutfit": { "type": "number" }
       },
       "required": ["mockId", "mockTitle", "name", "age", "telegram", "region", "district", "answers", "status", "startedAt", "finishedAt", "warnings"]
     },
     "MockPublic": {
       "title": "MockPublic",
-      "description": "Natijalar e'lon qilingandan keyin ishtirokchi ko'ra oladigan faqat jami ball va o'rin hujjati.",
+      "description": "Natijalar e'lon qilingandan keyin ishtirokchi ko'ra oladigan Rasch ball, daraja, o'rin va qiyinlik tahlili hujjati.",
       "type": "object",
       "properties": {
         "mockId": { "type": "string", "minLength": 2, "maxLength": 80 },
@@ -159,9 +172,44 @@
         "totalScore": { "type": "number" },
         "rank": { "type": "integer" },
         "totalParticipants": { "type": "integer" },
-        "publishedAt": { "type": "string", "format": "date-time" }
+        "publishedAt": { "type": "string", "format": "date-time" },
+        "raschEnabled": { "type": "boolean" },
+        "raschScore": { "type": "number" },
+        "grade": { "type": "string", "maxLength": 40 },
+        "correctCount": { "type": "integer" },
+        "incorrectCount": { "type": "integer" },
+        "totalQuestions": { "type": "integer" },
+        "theta": { "type": "number" },
+        "thetaSe": { "type": "number" },
+        "isProvisional": { "type": "boolean" },
+        "rawScore": { "type": "number" },
+        "maxRawScore": { "type": "number" },
+        "itemAnalysis": { "type": "array" }
       },
       "required": ["mockId", "mockTitle", "telegram", "totalScore", "rank", "totalParticipants", "publishedAt"]
+    },
+    "MockCalibration": {
+      "title": "MockCalibration",
+      "description": "Har bir mock imtihon uchun Rasch 1PL kalibratsiya parametrlari va savollar qiyinlik statistikasi.",
+      "type": "object",
+      "properties": {
+        "mockId": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "enabled": { "type": "boolean" },
+        "isCalibrated": { "type": "boolean" },
+        "isProvisional": { "type": "boolean" },
+        "participantCount": { "type": "integer" },
+        "minSampleSize": { "type": "integer" },
+        "scaleMean": { "type": "number" },
+        "scaleSlope": { "type": "number" },
+        "thresholds": { "type": "object" },
+        "personReliability": { "type": "number" },
+        "cronbachAlpha": { "type": "number" },
+        "meanTheta": { "type": "number" },
+        "sdTheta": { "type": "number" },
+        "itemStats": { "type": "array" },
+        "calibratedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mockId", "enabled", "isCalibrated", "isProvisional", "participantCount", "minSampleSize", "scaleMean", "scaleSlope", "thresholds", "personReliability", "cronbachAlpha", "meanTheta", "sdTheta", "itemStats", "calibratedAt"]
     },
     "MockWaiting": {
       "title": "MockWaiting",
@@ -193,7 +241,8 @@
     "/mockTests/{mockId}": { "schema": { "$ref": "#/entities/MockTest" }, "description": "Mock imtihonlar." },
     "/mockKeys/{mockId}": { "schema": { "$ref": "#/entities/MockKey" }, "description": "Mock to'g'ri javoblar kaliti (faqat admin)." },
     "/mockResults/{docId}": { "schema": { "$ref": "#/entities/MockResult" }, "description": "Mock ishtirokchilari natijalari." },
-    "/mockPublic/{docId}": { "schema": { "$ref": "#/entities/MockPublic" }, "description": "E'lon qilingan ommaviy natijalar (faqat ball va o'rin)." },
+    "/mockPublic/{docId}": { "schema": { "$ref": "#/entities/MockPublic" }, "description": "E'lon qilingan ommaviy natijalar (Rasch ball, daraja, o'rin)." },
+    "/mockCalibration/{mockId}": { "schema": { "$ref": "#/entities/MockCalibration" }, "description": "Mock imtihonlar Rasch kalibratsiyasi va savollar statistikasi." },
     "/mockWaiting/{waitId}": { "schema": { "$ref": "#/entities/MockWaiting" }, "description": "Jonli mock kutish xonasi hisoblagichi." },
     "/server_clocks/{clockId}": { "schema": { "$ref": "#/entities/ServerClock" }, "description": "Server vaqti sinxronizatsiyasi." }
   }

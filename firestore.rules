@@ -192,7 +192,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'title', 'subjectId', 'subjectName', 'mode', 'status',
           'durationMinutes', 'minAge', 'maxAge', 'startsAt', 'liveStartedAt',
-          'resultsPublished', 'passages', 'questions', 'createdAt', 'updatedAt'
+          'resultsPublished', 'raschConfig', 'passages', 'questions', 'createdAt', 'updatedAt'
         ])
         && data.title is string && data.title.size() >= 3 && data.title.size() <= 160
         && data.subjectId is string && data.subjectId.size() >= 2 && data.subjectId.size() <= 64
@@ -201,6 +201,7 @@ service cloud.firestore {
         && data.status is string && data.status in ['draft', 'upcoming', 'live', 'closed']
         && data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 300
         && data.resultsPublished is bool
+        && (!('raschConfig' in data) || data.raschConfig is map)
         && data.passages is list && data.passages.size() <= 20
         && data.questions is list && data.questions.size() <= 100
         && data.createdAt is timestamp
@@ -223,7 +224,10 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'mockId', 'mockTitle', 'name', 'age', 'telegram', 'region', 'district',
           'answers', 'status', 'startedAt', 'finishedAt', 'warnings',
-          'testScore', 'writtenScore', 'totalScore', 'questionGrades', 'needsManualReview'
+          'testScore', 'writtenScore', 'totalScore', 'questionGrades', 'needsManualReview',
+          'rawScore', 'maxRawScore', 'correctCount', 'incorrectCount', 'totalGradedQuestions',
+          'theta', 'thetaSe', 'raschScore', 'grade', 'isProvisional',
+          'personFitInfit', 'personFitOutfit'
         ])
         && data.mockId is string && data.mockId.size() >= 2 && data.mockId.size() <= 80
         && data.mockId.matches('^[a-zA-Z0-9_\\-]+$')
@@ -248,7 +252,10 @@ service cloud.firestore {
             && data.warnings[data.warnings.size() - 1] is string
             && data.warnings[data.warnings.size() - 1].size() <= 200
           )
-        );
+        )
+        && (!('raschScore' in data) || ((data.raschScore is int || data.raschScore is float) && data.raschScore >= 0 && data.raschScore <= 100))
+        && (!('grade' in data) || (data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 40))
+        && (!('isProvisional' in data) || data.isProvisional is bool);
     }
 
     function isValidMockPublic(data) {
@@ -256,7 +263,9 @@ service cloud.firestore {
           'mockId', 'mockTitle', 'telegram', 'totalScore', 'rank', 'totalParticipants', 'publishedAt'
         ])
         && data.keys().hasOnly([
-          'mockId', 'mockTitle', 'telegram', 'totalScore', 'rank', 'totalParticipants', 'publishedAt'
+          'mockId', 'mockTitle', 'telegram', 'totalScore', 'rank', 'totalParticipants', 'publishedAt',
+          'raschEnabled', 'raschScore', 'grade', 'correctCount', 'incorrectCount', 'totalQuestions',
+          'theta', 'thetaSe', 'isProvisional', 'rawScore', 'maxRawScore', 'itemAnalysis'
         ])
         && data.mockId is string && data.mockId.size() >= 2 && data.mockId.size() <= 80
         && data.mockTitle is string && data.mockTitle.size() >= 2 && data.mockTitle.size() <= 160
@@ -264,7 +273,57 @@ service cloud.firestore {
         && (data.totalScore is int || data.totalScore is float)
         && data.rank is int && data.rank >= 1
         && data.totalParticipants is int && data.totalParticipants >= 1
-        && data.publishedAt is timestamp;
+        && data.publishedAt is timestamp
+        && (!('raschEnabled' in data) || data.raschEnabled is bool)
+        && (!('raschScore' in data) || ((data.raschScore is int || data.raschScore is float) && data.raschScore >= 0 && data.raschScore <= 100))
+        && (!('grade' in data) || (data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 40))
+        && (!('correctCount' in data) || (data.correctCount is int && data.correctCount >= 0))
+        && (!('incorrectCount' in data) || (data.incorrectCount is int && data.incorrectCount >= 0))
+        && (!('totalQuestions' in data) || (data.totalQuestions is int && data.totalQuestions >= 0))
+        && (!('theta' in data) || (data.theta is int || data.theta is float))
+        && (!('thetaSe' in data) || (data.thetaSe is int || data.thetaSe is float))
+        && (!('isProvisional' in data) || data.isProvisional is bool)
+        && (!('rawScore' in data) || (data.rawScore is int || data.rawScore is float))
+        && (!('maxRawScore' in data) || (data.maxRawScore is int || data.maxRawScore is float))
+        && (
+          !('itemAnalysis' in data)
+          || (
+            data.itemAnalysis is list
+            && data.itemAnalysis.size() <= 120
+            && (data.itemAnalysis.size() == 0 || (data.itemAnalysis[0] is map && data.itemAnalysis[data.itemAnalysis.size() - 1] is map))
+          )
+        );
+    }
+
+    function isValidMockCalibration(data) {
+      return data.keys().hasAll([
+          'mockId', 'enabled', 'isCalibrated', 'isProvisional', 'participantCount',
+          'minSampleSize', 'scaleMean', 'scaleSlope', 'thresholds',
+          'personReliability', 'cronbachAlpha', 'meanTheta', 'sdTheta',
+          'itemStats', 'calibratedAt'
+        ])
+        && data.keys().hasOnly([
+          'mockId', 'enabled', 'isCalibrated', 'isProvisional', 'participantCount',
+          'minSampleSize', 'scaleMean', 'scaleSlope', 'thresholds',
+          'personReliability', 'cronbachAlpha', 'meanTheta', 'sdTheta',
+          'itemStats', 'calibratedAt'
+        ])
+        && data.mockId is string && data.mockId.size() >= 2 && data.mockId.size() <= 80
+        && data.enabled is bool
+        && data.isCalibrated is bool
+        && data.isProvisional is bool
+        && data.participantCount is int && data.participantCount >= 0
+        && data.minSampleSize is int && data.minSampleSize >= 2 && data.minSampleSize <= 1000
+        && (data.scaleMean is int || data.scaleMean is float)
+        && (data.scaleSlope is int || data.scaleSlope is float) && data.scaleSlope > 0
+        && data.thresholds is map
+        && (data.personReliability is int || data.personReliability is float)
+        && (data.cronbachAlpha is int || data.cronbachAlpha is float)
+        && (data.meanTheta is int || data.meanTheta is float)
+        && (data.sdTheta is int || data.sdTheta is float)
+        && data.itemStats is list && data.itemStats.size() <= 120
+        && (data.itemStats.size() == 0 || (data.itemStats[0] is map && data.itemStats[data.itemStats.size() - 1] is map))
+        && data.calibratedAt is timestamp;
     }
 
     // --- Collection Match Blocks ---
@@ -375,7 +434,12 @@ service cloud.firestore {
         && incoming().startedAt == request.time
         && incoming().finishedAt == null
         && incoming().warnings.size() == 0
-        && !incoming().keys().hasAny(['testScore', 'writtenScore', 'totalScore', 'questionGrades', 'needsManualReview'])
+        && !incoming().keys().hasAny([
+          'testScore', 'writtenScore', 'totalScore', 'questionGrades', 'needsManualReview',
+          'rawScore', 'maxRawScore', 'correctCount', 'incorrectCount', 'totalGradedQuestions',
+          'theta', 'thetaSe', 'raschScore', 'grade', 'isProvisional',
+          'personFitInfit', 'personFitOutfit'
+        ])
         && docId == (incoming().mockId + '_' + incoming().telegram.lower()[1:incoming().telegram.size()]);
 
       allow update: if isValidGenericId(docId)
@@ -384,7 +448,10 @@ service cloud.firestore {
           (
             isAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'testScore', 'writtenScore', 'totalScore', 'questionGrades', 'needsManualReview'
+              'testScore', 'writtenScore', 'totalScore', 'questionGrades', 'needsManualReview',
+              'rawScore', 'maxRawScore', 'correctCount', 'incorrectCount', 'totalGradedQuestions',
+              'theta', 'thetaSe', 'raschScore', 'grade', 'isProvisional',
+              'personFitInfit', 'personFitOutfit'
             ])
           )
           || (
@@ -413,6 +480,13 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create, update: if isValidGenericId(docId) && isAdmin() && isValidMockPublic(incoming()) && incoming().publishedAt == request.time;
       allow delete: if isValidGenericId(docId) && isAdmin();
+    }
+
+    match /mockCalibration/{mockId} {
+      allow get: if isValidGenericId(mockId);
+      allow list: if isAdmin();
+      allow create, update: if isValidGenericId(mockId) && isAdmin() && isValidMockCalibration(incoming()) && incoming().calibratedAt == request.time;
+      allow delete: if isValidGenericId(mockId) && isAdmin();
     }
 
     match /mockWaiting/{waitId} {

@@ -1,9 +1,16 @@
 import type {
+  RaschItemDefinition,
+  RaschItemObservation,
+  RaschItemStat,
+  RaschPersonInput,
+} from '../../shared/rasch.ts';
+import type {
   MockAnswerValue,
+  MockItemAnalysisEntry,
   MockKeyEntry,
   MockQuestion,
   MockQuestionGrade,
-} from '../types/mock';
+} from '../types/mock.ts';
 
 /**
  * Yozma javobni taqqoslash uchun normallashtiradi:
@@ -35,8 +42,32 @@ export interface MockGradingSummary {
   testScore: number;
   writtenScore: number;
   totalScore: number;
+  maxRawScore: number;
   questionGrades: Record<string, MockQuestionGrade>;
   needsManualReview: boolean;
+}
+
+export function isQuestionKeyedOrGraded(
+  q: MockQuestion,
+  key: MockKeyEntry | undefined,
+  grade: MockQuestionGrade | undefined
+): boolean {
+  if (grade?.overridden) return true;
+  if (q.type === 'test' || q.type === 'matching') {
+    return Boolean(key?.correctOption && key.correctOption.trim().length > 0);
+  }
+  if (q.type === 'short_written') {
+    return Boolean(key?.acceptableAnswers && key.acceptableAnswers.length > 0);
+  }
+  if (q.type === 'two_part_written') {
+    return Boolean(
+      key?.acceptableAnswersA &&
+        key.acceptableAnswersA.length > 0 &&
+        key?.acceptableAnswersB &&
+        key.acceptableAnswersB.length > 0
+    );
+  }
+  return false;
 }
 
 export function gradeMockSubmission(
@@ -47,6 +78,7 @@ export function gradeMockSubmission(
 ): MockGradingSummary {
   let testScore = 0;
   let writtenScore = 0;
+  let maxRawScore = 0;
   let anyManualReview = false;
   const questionGrades: Record<string, MockQuestionGrade> = {};
 
@@ -57,20 +89,34 @@ export function gradeMockSubmission(
 
     if (q.type === 'test' || q.type === 'matching') {
       const maxPoints = Number(q.points ?? 1);
-      const chosen = (ans.option ?? '').trim().toUpperCase();
-      const expected = (key.correctOption ?? '').trim().toUpperCase();
-      const matched = Boolean(expected && chosen === expected);
-      const earned = matched ? maxPoints : 0;
+      maxRawScore += maxPoints;
+      if (prevGrade?.overridden) {
+        const earned = Math.max(0, Math.min(maxPoints, Number(prevGrade.earned ?? 0)));
+        testScore += earned;
+        questionGrades[q.id] = {
+          ...prevGrade,
+          earned,
+          maxPoints,
+          needsManualReview: false,
+          overridden: true,
+        };
+      } else {
+        const chosen = (ans.option ?? '').trim().toUpperCase();
+        const expected = (key.correctOption ?? '').trim().toUpperCase();
+        const matched = Boolean(expected && chosen === expected);
+        const earned = matched ? maxPoints : 0;
 
-      testScore += earned;
-      questionGrades[q.id] = {
-        earned,
-        maxPoints,
-        autoMatched: matched,
-        needsManualReview: false,
-      };
+        testScore += earned;
+        questionGrades[q.id] = {
+          earned,
+          maxPoints,
+          autoMatched: matched,
+          needsManualReview: !expected,
+        };
+      }
     } else if (q.type === 'short_written') {
       const maxPoints = Number(q.points ?? 1);
+      maxRawScore += maxPoints;
       if (prevGrade?.overridden) {
         const earned = Math.max(0, Math.min(maxPoints, Number(prevGrade.earned ?? 0)));
         writtenScore += earned;
@@ -82,23 +128,25 @@ export function gradeMockSubmission(
           overridden: true,
         };
       } else {
+        const hasKey = Boolean(key.acceptableAnswers && key.acceptableAnswers.length > 0);
         const matched = matchesAcceptableAnswer(ans.text, key.acceptableAnswers);
         const earned = matched ? maxPoints : 0;
-        const needsReview = !matched;
-        if (needsReview) anyManualReview = true;
+        const needsReview = !hasKey || (!matched && Boolean(ans.text && ans.text.trim()));
+        if (needsReview || !hasKey) anyManualReview = true;
 
         writtenScore += earned;
         questionGrades[q.id] = {
           earned,
           maxPoints,
           autoMatched: matched,
-          needsManualReview: needsReview,
+          needsManualReview: !hasKey || !matched,
         };
       }
     } else if (q.type === 'two_part_written') {
       const maxA = Number(q.partAPoints ?? 1);
       const maxB = Number(q.partBPoints ?? 1);
       const maxPoints = maxA + maxB;
+      maxRawScore += maxPoints;
 
       if (prevGrade?.overridden) {
         const earnedA = Math.max(0, Math.min(maxA, Number(prevGrade.earnedA ?? 0)));
@@ -145,9 +193,107 @@ export function gradeMockSubmission(
     testScore: roundedTest,
     writtenScore: roundedWritten,
     totalScore: Math.round((roundedTest + roundedWritten) * 100) / 100,
+    maxRawScore: Math.round(maxRawScore * 100) / 100,
     questionGrades,
     needsManualReview: anyManualReview,
   };
+}
+
+export function buildRaschItems(questions: MockQuestion[]): RaschItemDefinition[] {
+  return questions.map((q) => {
+    const maxPoints =
+      q.type === 'two_part_written'
+        ? Number(q.partAPoints ?? 1) + Number(q.partBPoints ?? 1)
+        : Number(q.points ?? 1);
+    return {
+      questionId: q.id,
+      order: q.order,
+      maxPoints: Math.max(0.5, maxPoints),
+    };
+  });
+}
+
+export function buildRaschPersonInput(
+  participantId: string,
+  questions: MockQuestion[],
+  grading: MockGradingSummary,
+  keyMap: Record<string, MockKeyEntry>
+): RaschPersonInput {
+  const observations: Record<string, RaschItemObservation> = {};
+  let correctCount = 0;
+  let incorrectCount = 0;
+  let ungradedCount = 0;
+
+  for (const q of questions) {
+    const grade = grading.questionGrades[q.id];
+    const key = keyMap[q.id];
+    const isGradable = isQuestionKeyedOrGraded(q, key, grade);
+    if (!isGradable || !grade) {
+      ungradedCount += 1;
+      continue;
+    }
+
+    const maxPoints = Math.max(0.5, grade.maxPoints || Number(q.points ?? 1));
+    const earned = Math.max(0, Math.min(maxPoints, grade.earned));
+    const scoreRatio = Math.max(0, Math.min(1, earned / maxPoints));
+
+    observations[q.id] = {
+      questionId: q.id,
+      scoreRatio,
+      earned,
+      maxPoints,
+    };
+
+    if (scoreRatio >= 0.999) {
+      correctCount += 1;
+    } else {
+      incorrectCount += 1;
+    }
+  }
+
+  return {
+    participantId,
+    observations,
+    rawScore: grading.totalScore,
+    maxRawScore: grading.maxRawScore,
+    correctCount,
+    incorrectCount,
+    ungradedCount,
+    totalQuestions: questions.length,
+  };
+}
+
+export function buildCandidateItemAnalysis(
+  questions: MockQuestion[],
+  grading: MockGradingSummary,
+  keyMap: Record<string, MockKeyEntry>,
+  itemStats: RaschItemStat[]
+): MockItemAnalysisEntry[] {
+  const statMap = new Map<string, RaschItemStat>();
+  for (const st of itemStats) statMap.set(st.questionId, st);
+
+  return questions.map((q) => {
+    const grade = grading.questionGrades[q.id];
+    const key = keyMap[q.id];
+    const isGradable = isQuestionKeyedOrGraded(q, key, grade);
+    const stat = statMap.get(q.id);
+    const maxPoints = grade?.maxPoints ?? Number(q.points ?? 1);
+    const earned = grade?.earned ?? 0;
+    const isCorrect = isGradable && earned >= maxPoints - 1e-6;
+    const isPartial = isGradable && earned > 0 && earned < maxPoints - 1e-6;
+
+    return {
+      order: q.order,
+      isCorrect,
+      isPartial,
+      isUngraded: !isGradable,
+      earned: Math.round(earned * 100) / 100,
+      maxPoints: Math.round(maxPoints * 100) / 100,
+      difficultyB: stat?.difficultyB ?? 0,
+      difficultyLabel: stat?.difficultyLabel ?? 'Ishonchsiz (kam javob)',
+      isReliable: stat?.isReliable ?? false,
+    };
+  });
 }
 
 export const SAMPLE_MOCK_IMPORT_JSON = {

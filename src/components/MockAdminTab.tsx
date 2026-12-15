@@ -10,7 +10,6 @@ import {
   Timestamp,
   updateDoc,
   where,
-  writeBatch,
 } from 'firebase/firestore';
 import {
   AlertTriangle,
@@ -33,12 +32,19 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import {
+  DEFAULT_RASCH_CONFIG,
+  normalizeRaschConfig,
+  type RaschConfig,
+} from '../../shared/rasch';
+import { ONA_TILI_10_VARIANT_MOCK_ID } from '../data/onaTili10VariantMock';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
+  fetchAdminBuiltinKeys,
   fetchAllMocksAdmin,
   fetchMockKeyAdmin,
-  getMockResultDocId,
   mapMockResultDoc,
+  requestServerRaschCalibrate,
 } from '../mockFirebase';
 import {
   DEFAULT_MOCK_SUBJECT,
@@ -57,6 +63,7 @@ import {
   type MockTest,
 } from '../types/mock';
 import { gradeMockSubmission, SAMPLE_MOCK_IMPORT_JSON } from '../utils/mockGrading';
+import { RaschAnalyticsSection } from './RaschAnalyticsSection';
 
 interface MockAdminTabProps {
   subjects: MockSubject[];
@@ -66,7 +73,7 @@ interface MockAdminTabProps {
 
 type MockAdminSubview = 'editor' | 'results';
 type ResultFilter = 'all' | 'needs_review' | 'topshirildi' | 'vaqt tugadi' | 'jarayonda';
-type SortField = 'name' | 'age' | 'testScore' | 'writtenScore' | 'totalScore' | 'warnings' | 'duration';
+type SortField = 'name' | 'age' | 'testScore' | 'writtenScore' | 'totalScore' | 'raschScore' | 'warnings' | 'duration';
 
 function makeId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -140,6 +147,7 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
   const [mockMinAge, setMockMinAge] = useState('');
   const [mockMaxAge, setMockMaxAge] = useState('');
   const [mockStartsAt, setMockStartsAt] = useState('');
+  const [mockRaschEnabled, setMockRaschEnabled] = useState(true);
   const [passages, setPassages] = useState<MockPassage[]>([]);
   const [questions, setQuestions] = useState<MockQuestion[]>([]);
   const [keyMap, setKeyMap] = useState<Record<string, MockKeyEntry>>({});
@@ -223,6 +231,7 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
     setMockMinAge('');
     setMockMaxAge('');
     setMockStartsAt('');
+    setMockRaschEnabled(true);
     setPassages([]);
     setQuestions([]);
     setKeyMap({});
@@ -272,6 +281,7 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
     setMockMinAge(m.minAge ? String(m.minAge) : '');
     setMockMaxAge(m.maxAge ? String(m.maxAge) : '');
     setMockStartsAt(toDatetimeLocalValue(m.startsAtMs));
+    setMockRaschEnabled(m.raschConfig?.enabled ?? true);
     setPassages(m.passages);
     setQuestions(m.questions);
     resetPassageForm();
@@ -280,9 +290,29 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
     setIsLoadingMockKey(true);
     try {
       const k = await fetchMockKeyAdmin(m.id);
-      setKeyMap(k.keys);
+      if (Object.keys(k.keys).length === 0 && m.id === ONA_TILI_10_VARIANT_MOCK_ID) {
+        const builtin = await fetchAdminBuiltinKeys(m.id);
+        setKeyMap(builtin ?? {});
+      } else {
+        setKeyMap(k.keys);
+      }
     } catch {
       setKeyMap({});
+    } finally {
+      setIsLoadingMockKey(false);
+    }
+  };
+
+  const handleLoadBuiltin10VariantKeys = async () => {
+    setIsLoadingMockKey(true);
+    try {
+      const builtin = await fetchAdminBuiltinKeys(ONA_TILI_10_VARIANT_MOCK_ID);
+      if (builtin) {
+        setKeyMap(builtin);
+        onNotify("10-variant javoblar kaliti (1–44, 36-savol aniqlashtirish uchun bo'sh) yuklandi. Saqlash tugmasini bosing.");
+      } else {
+        onNotify("Ichki kalit topilmadi.");
+      }
     } finally {
       setIsLoadingMockKey(false);
     }
@@ -604,6 +634,11 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
     setIsSavingMock(true);
     try {
       const existingMock = editingMockId ? mocks.find((m) => m.id === editingMockId) : null;
+      const mergedRaschConfig: RaschConfig = normalizeRaschConfig({
+        ...(existingMock?.raschConfig ?? DEFAULT_RASCH_CONFIG),
+        enabled: mockRaschEnabled,
+      });
+
       await setDoc(doc(db, 'mockTests', id), {
         title: mockTitle.trim(),
         subjectId: subj.id,
@@ -623,6 +658,7 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
               ? Timestamp.fromMillis(existingMock.liveStartedAtMs)
               : null,
         resultsPublished: existingMock?.resultsPublished ?? false,
+        raschConfig: mergedRaschConfig,
         passages,
         questions: orderedQuestions,
         createdAt: existingMock?.createdAtMs
@@ -649,12 +685,41 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
   };
 
   // --- Live Mock Controls ---
+  const ensureMockDocUpdated = async (
+    m: MockTest,
+    patch: { status?: MockStatus; liveStartedAt?: unknown; resultsPublished?: boolean }
+  ) => {
+    if (m.createdAtMs) {
+      await updateDoc(doc(db, 'mockTests', m.id), {
+        ...patch,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(doc(db, 'mockTests', m.id), {
+        title: m.title,
+        subjectId: m.subjectId,
+        subjectName: m.subjectName,
+        mode: m.mode,
+        status: patch.status ?? m.status,
+        durationMinutes: m.durationMinutes,
+        minAge: m.minAge ?? null,
+        maxAge: m.maxAge ?? null,
+        startsAt: m.startsAtMs ? Timestamp.fromMillis(m.startsAtMs) : null,
+        liveStartedAt: patch.liveStartedAt ?? (m.liveStartedAtMs ? Timestamp.fromMillis(m.liveStartedAtMs) : null),
+        resultsPublished: patch.resultsPublished ?? m.resultsPublished,
+        passages: m.passages,
+        questions: m.questions,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  };
+
   const handleStartLiveMock = async (m: MockTest) => {
     try {
-      await updateDoc(doc(db, 'mockTests', m.id), {
+      await ensureMockDocUpdated(m, {
         status: 'live',
         liveStartedAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
       });
       await loadMocks();
       await onRefreshPublicData();
@@ -666,10 +731,7 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
 
   const handleStopLiveMock = async (m: MockTest) => {
     try {
-      await updateDoc(doc(db, 'mockTests', m.id), {
-        status: 'closed',
-        updatedAt: serverTimestamp(),
-      });
+      await ensureMockDocUpdated(m, { status: 'closed' });
       await loadMocks();
       await onRefreshPublicData();
       onNotify(`"${m.title}" to'xtatildi va yopildi.`);
@@ -703,8 +765,14 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
     let active = true;
 
     void fetchMockKeyAdmin(selectedResultsMockId)
-      .then((k) => {
-        if (active) setResultsKeyMap(k.keys);
+      .then(async (k) => {
+        if (!active) return;
+        if (Object.keys(k.keys).length === 0 && selectedResultsMockId === ONA_TILI_10_VARIANT_MOCK_ID) {
+          const builtin = await fetchAdminBuiltinKeys(selectedResultsMockId);
+          if (active) setResultsKeyMap(builtin ?? {});
+        } else {
+          setResultsKeyMap(k.keys);
+        }
       })
       .catch(() => {
         if (active) setResultsKeyMap({});
@@ -756,11 +824,15 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
       };
     });
 
-    // Rank submitted participants by totalScore DESC, then duration ASC
+    // Rank submitted participants by Rasch score (when Rasch enabled) or totalScore DESC, then duration ASC
+    const raschEnabled = selectedResultsMock.raschConfig?.enabled ?? true;
     const submittedSorted = computed
       .filter((c) => c.status !== 'jarayonda')
       .slice()
       .sort((a, b) => {
+        const aPrimary = raschEnabled ? (a.raschScore ?? a.totalScore) : a.totalScore;
+        const bPrimary = raschEnabled ? (b.raschScore ?? b.totalScore) : b.totalScore;
+        if (bPrimary !== aPrimary) return bPrimary - aPrimary;
         if (b.totalScore !== a.totalScore) return b.totalScore - a.totalScore;
         return a.durationMs - b.durationMs;
       });
@@ -813,6 +885,7 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
       if (sortField === 'testScore') return ((a.testScore ?? 0) - (b.testScore ?? 0)) * mult;
       if (sortField === 'writtenScore')
         return ((a.writtenScore ?? 0) - (b.writtenScore ?? 0)) * mult;
+      if (sortField === 'raschScore') return ((a.raschScore ?? 0) - (b.raschScore ?? 0)) * mult;
       if (sortField === 'warnings') return (a.warnings.length - b.warnings.length) * mult;
       if (sortField === 'duration') return (a.durationMs - b.durationMs) * mult;
       return ((a.totalScore ?? 0) - (b.totalScore ?? 0)) * mult;
@@ -850,8 +923,21 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
         questionGrades: summary.questionGrades,
         needsManualReview: summary.needsManualReview,
       });
+      if (selectedResultsMock.raschConfig?.enabled !== false) {
+        try {
+          await requestServerRaschCalibrate({
+            mockId: selectedResultsMock.id,
+            raschConfig: selectedResultsMock.raschConfig,
+            publishResults: Boolean(selectedResultsMock.resultsPublished),
+          });
+          onNotify("Baholar saqlandi va Rasch ko'rsatkichlari qayta hisoblandi.");
+        } catch {
+          onNotify("Baholar saqlandi. Rasch ballarini yangilash uchun qayta hisoblang.");
+        }
+      } else {
+        onNotify("Baholar saqlandi.");
+      }
       setInspectCandidate(null);
-      onNotify("Baholar saqlandi.");
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `mockResults/${inspectCandidate.id}`);
     } finally {
@@ -861,58 +947,27 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
 
   const handlePublishResults = async () => {
     if (!selectedResultsMock) return;
-    const submitted = gradedResults
-      .filter((r) => r.status !== 'jarayonda')
-      .slice()
-      .sort((a, b) => {
-        if (b.totalScore !== a.totalScore) return b.totalScore - a.totalScore;
-        return a.durationMs - b.durationMs;
-      });
-
-    if (submitted.length === 0) {
+    const submittedCount = gradedResults.filter((r) => r.status !== 'jarayonda').length;
+    if (submittedCount === 0) {
       onNotify("E'lon qilish uchun kamida 1 ta topshirilgan natija bo'lishi kerak.");
       return;
     }
 
     setIsPublishing(true);
     try {
-      const totalParticipants = submitted.length;
-      const chunkSize = 200;
-      for (let i = 0; i < submitted.length; i += chunkSize) {
-        const batch = writeBatch(db);
-        const chunk = submitted.slice(i, i + chunkSize);
-        chunk.forEach((r, localIdx) => {
-          const rank = i + localIdx + 1;
-          const pubId = getMockResultDocId(selectedResultsMock.id, r.telegram);
-          batch.set(doc(db, 'mockPublic', pubId), {
-            mockId: selectedResultsMock.id,
-            mockTitle: selectedResultsMock.title,
-            telegram: r.telegram,
-            totalScore: r.totalScore ?? 0,
-            rank,
-            totalParticipants,
-            publishedAt: serverTimestamp(),
-          });
-          batch.update(doc(db, 'mockResults', r.id), {
-            testScore: r.testScore ?? 0,
-            writtenScore: r.writtenScore ?? 0,
-            totalScore: r.totalScore ?? 0,
-            questionGrades: r.questionGrades ?? {},
-            needsManualReview: Boolean(r.needsManualReview),
-          });
-        });
-        await batch.commit();
-      }
-
-      await updateDoc(doc(db, 'mockTests', selectedResultsMock.id), {
-        resultsPublished: true,
-        updatedAt: serverTimestamp(),
+      const res = await requestServerRaschCalibrate({
+        mockId: selectedResultsMock.id,
+        raschConfig: selectedResultsMock.raschConfig,
+        publishResults: true,
       });
       await loadMocks();
       await onRefreshPublicData();
-      onNotify(`Natijalar (${totalParticipants} nafar ishtirokchi) muvaffaqiyatli e'lon qilindi!`);
+      onNotify(
+        `Natijalar Rasch 1PL modeli bilan hisoblandi va e'lon qilindi (${res.calibration.participantCount} nafar ishtirokchi)!`
+      );
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'mockPublic');
+      const msg = error instanceof Error ? error.message : "E'lon qilishda xatolik.";
+      onNotify(msg);
     } finally {
       setIsPublishing(false);
     }
@@ -929,7 +984,11 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
       'Status',
       'Test balli',
       'Yozma ball',
-      'Jami ball',
+      'Xom jami ball',
+      'Rasch ball (0-100)',
+      'Daraja',
+      'Bilim indeksi (theta)',
+      'Kalibratsiya holati',
       'Sarflangan vaqt',
       'Ogohlantirishlar soni',
     ];
@@ -944,6 +1003,10 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
         r.testScore ?? 0,
         r.writtenScore ?? 0,
         r.totalScore ?? 0,
+        r.raschScore ?? '—',
+        r.grade ?? '—',
+        typeof r.theta === 'number' ? r.theta.toFixed(2) : '—',
+        r.isProvisional === false ? 'Kalibrlangan' : 'Vaqtinchalik',
         formatDurationMs(r.startedAt, r.finishedAt),
         r.warnings.length,
       ].map(escapeCsvCell)
@@ -1283,6 +1346,30 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
                   />
                 </div>
               )}
+
+              <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 dark:border-slate-800">
+                <label className="inline-flex items-center gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={mockRaschEnabled}
+                    onChange={(e) => setMockRaschEnabled(e.target.checked)}
+                    className="w-5 h-5 accent-[#0F5257] cursor-pointer"
+                  />
+                  <span className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                    Rasch 1PL (IRT) modeli asosida baholashni yoqish
+                  </span>
+                </label>
+
+                {editingMockId === ONA_TILI_10_VARIANT_MOCK_ID && (
+                  <button
+                    type="button"
+                    onClick={() => void handleLoadBuiltin10VariantKeys()}
+                    className="min-h-[40px] px-3.5 rounded-lg border border-[#0F5257] dark:border-[#5EC2C7] text-[#0F5257] dark:text-[#5EC2C7] text-xs font-semibold cursor-pointer"
+                  >
+                    10-variant kalitlarini tiklash (1–44)
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Passages Manager */}
@@ -1681,6 +1768,18 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
                                 Kalit: {k.correctOption}
                               </span>
                             )}
+                            {q.type === 'short_written' && (k?.acceptableAnswers?.length ?? 0) === 0 && (
+                              <span className="text-amber-700 dark:text-amber-400 font-semibold">
+                                Kalit bo&apos;sh — qo&apos;lda tekshiriladi
+                              </span>
+                            )}
+                            {q.type === 'two_part_written' &&
+                              (k?.acceptableAnswersA?.length ?? 0) === 0 &&
+                              (k?.acceptableAnswersB?.length ?? 0) === 0 && (
+                                <span className="text-amber-700 dark:text-amber-400 font-semibold">
+                                  Qo&apos;lda tekshiriladi (ijodiy/esse)
+                                </span>
+                              )}
                           </div>
                           <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                             {q.prompt}
@@ -1831,6 +1930,18 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
             </div>
           </div>
 
+          {/* Rasch 1PL Analytics & Calibration */}
+          {selectedResultsMock && (
+            <RaschAnalyticsSection
+              mock={selectedResultsMock}
+              onCalibrated={async () => {
+                await loadMocks();
+                await onRefreshPublicData();
+              }}
+              onNotify={onNotify}
+            />
+          )}
+
           {/* Search & Filters */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="relative flex-1 max-w-md">
@@ -1929,9 +2040,20 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
                           onClick={() => toggleSort('totalScore')}
                           className="cursor-pointer hover:underline"
                         >
-                          Jami
+                          Xom ball
                         </button>
                       </th>
+                      <th className="py-3 px-3">
+                        <button
+                          type="button"
+                          onClick={() => toggleSort('raschScore')}
+                          className="cursor-pointer hover:underline"
+                        >
+                          Rasch (0–100)
+                        </button>
+                      </th>
+                      <th className="py-3 px-3">Daraja</th>
+                      <th className="py-3 px-3">θ</th>
                       <th className="py-3 px-3">
                         <button
                           type="button"
@@ -1981,8 +2103,22 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
                         <td className="py-3 px-3 text-xs font-semibold">{r.status}</td>
                         <td className="py-3 px-3 font-mono tabular-nums">{r.testScore}</td>
                         <td className="py-3 px-3 font-mono tabular-nums">{r.writtenScore}</td>
+                        <td className="py-3 px-3 font-mono tabular-nums">{r.totalScore}</td>
                         <td className="py-3 px-3 font-mono font-bold tabular-nums text-[#0F5257] dark:text-[#5EC2C7]">
-                          {r.totalScore}
+                          {typeof r.raschScore === 'number' ? r.raschScore : '—'}
+                          {r.isProvisional && typeof r.raschScore === 'number' && (
+                            <span className="block text-[10px] font-normal text-amber-600 dark:text-amber-400">
+                              Vaqtinchalik
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 font-bold text-xs">{r.grade ?? '—'}</td>
+                        <td className="py-3 px-3 font-mono tabular-nums text-xs">
+                          {typeof r.theta === 'number'
+                            ? r.theta >= 0
+                              ? `+${r.theta.toFixed(2)}`
+                              : r.theta.toFixed(2)
+                            : '—'}
                         </td>
                         <td className="py-3 px-3 font-mono tabular-nums">
                           {formatDurationMs(r.startedAt, r.finishedAt)}
@@ -2102,6 +2238,49 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
             </div>
 
             <div className="flex-1 overflow-y-auto p-6 space-y-6">
+              {typeof inspectCandidate.raschScore === 'number' && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      Rasch ball
+                    </p>
+                    <p className="text-lg font-bold font-mono tabular-nums text-[#0F5257] dark:text-[#5EC2C7]">
+                      {inspectCandidate.raschScore.toFixed(1)} / 100
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      Daraja
+                    </p>
+                    <p className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                      {inspectCandidate.grade ?? '—'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      Bilim indeksi (θ ± SE)
+                    </p>
+                    <p className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                      {typeof inspectCandidate.theta === 'number'
+                        ? `${inspectCandidate.theta >= 0 ? '+' : ''}${inspectCandidate.theta.toFixed(2)}`
+                        : '—'}
+                      {typeof inspectCandidate.thetaSe === 'number'
+                        ? ` ± ${inspectCandidate.thetaSe.toFixed(2)}`
+                        : ''}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      Person Fit / Holat
+                    </p>
+                    <p className="text-xs font-mono tabular-nums text-slate-700 dark:text-slate-300 mt-1">
+                      Infit {inspectCandidate.personFitInfit?.toFixed(2) ?? '—'} ·{' '}
+                      {inspectCandidate.isProvisional === false ? 'Kalibrlangan' : 'Vaqtinchalik'}
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {inspectCandidate.warnings.length > 0 && (
                 <div className="p-4 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 space-y-1.5">
                   <p className="text-sm font-bold text-red-800 dark:text-red-300 flex items-center gap-2">

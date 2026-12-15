@@ -17,6 +17,7 @@ import { VALIDATION_LIMITS } from '../data/questions';
 import { fetchMockPublicResult } from '../mockFirebase';
 import type { MockPublicResult, MockSubject, MockTest } from '../types/mock';
 import { getMockSubmissionLock } from '../utils/mockStorage';
+import { RaschResultCard } from './RaschResultCard';
 
 interface MockBrowseSectionProps {
   subjects: MockSubject[];
@@ -352,7 +353,7 @@ export const MockBrowseSection: React.FC<MockBrowseSectionProps> = ({
           aria-modal="true"
           className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-xs font-semibold text-[#0F5257] dark:text-[#5EC2C7]">
@@ -405,28 +406,24 @@ export const MockBrowseSection: React.FC<MockBrowseSectionProps> = ({
             )}
 
             {lookupResult && (
-              <div className="p-5 rounded-xl bg-[#EAF3F3] dark:bg-[#0F5257]/30 border border-[#B8D4D6] dark:border-[#0F5257] space-y-3">
-                <p className="text-sm font-mono text-slate-600 dark:text-slate-300">
-                  {lookupResult.telegram}
-                </p>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">Jami ball</p>
-                    <p className="text-3xl font-bold font-mono tabular-nums text-[#0F5257] dark:text-[#5EC2C7]">
-                      {lookupResult.totalScore}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">O&apos;rni</p>
-                    <p className="text-3xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-                      #{lookupResult.rank}{' '}
-                      <span className="text-sm font-normal text-slate-500">
-                        / {lookupResult.totalParticipants}
-                      </span>
-                    </p>
-                  </div>
-                </div>
-              </div>
+              <RaschResultCard
+                title={lookupResult.mockTitle || lookupMock.title}
+                telegram={lookupResult.telegram}
+                raschEnabled={lookupResult.raschEnabled ?? true}
+                raschScore={lookupResult.raschScore ?? lookupResult.totalScore}
+                grade={lookupResult.grade}
+                theta={lookupResult.theta ?? 0}
+                thetaSe={lookupResult.thetaSe}
+                isProvisional={lookupResult.isProvisional}
+                rawScore={lookupResult.rawScore ?? lookupResult.totalScore}
+                maxRawScore={lookupResult.maxRawScore}
+                correctCount={lookupResult.correctCount ?? 0}
+                incorrectCount={lookupResult.incorrectCount ?? 0}
+                totalQuestions={lookupResult.totalQuestions ?? lookupMock.questions.length}
+                rank={lookupResult.rank}
+                totalParticipants={lookupResult.totalParticipants}
+                itemAnalysis={lookupResult.itemAnalysis}
+              />
             )}
           </div>
         </div>

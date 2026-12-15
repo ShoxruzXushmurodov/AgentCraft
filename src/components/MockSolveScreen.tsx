@@ -17,7 +17,9 @@ import { db, type CandidateRegistration } from '../firebase';
 import {
   getMockResultDocId,
   mapMockTestDoc,
+  requestServerMockScore,
   sendKeepaliveMockCommit,
+  type ServerMockScoreResponse,
 } from '../mockFirebase';
 import type { MockAnswerValue, MockPassage, MockQuestion, MockTest } from '../types/mock';
 import { clearMockDraft, saveMockDraft, setMockSubmissionLock } from '../utils/mockStorage';
@@ -29,7 +31,10 @@ interface MockSolveScreenProps {
   initialAnswers?: Record<string, MockAnswerValue>;
   initialWarnings?: string[];
   initialExitCount?: number;
-  onComplete: (status: 'topshirildi' | 'vaqt tugadi') => void;
+  onComplete: (
+    status: 'topshirildi' | 'vaqt tugadi',
+    serverSummary?: ServerMockScoreResponse | null
+  ) => void;
 }
 
 const TEST_OPTIONS: Array<'A' | 'B' | 'C' | 'D'> = ['A', 'B', 'C', 'D'];
@@ -141,16 +146,9 @@ export const MockSolveScreen: React.FC<MockSolveScreenProps> = ({
       const finalAnswers = answersRef.current;
       const finalWarnings = warningsRef.current.slice(0, 50);
 
-      setMockSubmissionLock({
-        mockId: mock.id,
-        mockTitle: mock.title,
-        telegram: candidate.telegram,
-        name: candidate.name,
-        status,
-        finishedAtMs: Date.now(),
-      });
       clearMockDraft(mock.id, candidate.telegram);
 
+      let serverSummary: ServerMockScoreResponse | null = null;
       if (keepaliveOnly) {
         sendKeepaliveMockCommit(docId, finalAnswers, finalWarnings, status);
       } else {
@@ -164,9 +162,20 @@ export const MockSolveScreen: React.FC<MockSolveScreenProps> = ({
         } catch {
           sendKeepaliveMockCommit(docId, finalAnswers, finalWarnings, status);
         }
+        serverSummary = await requestServerMockScore(mock.id, finalAnswers);
       }
 
-      onComplete(status);
+      setMockSubmissionLock({
+        mockId: mock.id,
+        mockTitle: mock.title,
+        telegram: candidate.telegram,
+        name: candidate.name,
+        status,
+        finishedAtMs: Date.now(),
+        serverSummary,
+      });
+
+      onComplete(status, serverSummary);
     },
     [candidate.name, candidate.telegram, docId, mock.id, mock.title, onComplete]
   );
@@ -784,22 +793,48 @@ export const MockSolveScreen: React.FC<MockSolveScreenProps> = ({
               </div>
             )}
 
-            {/* TYPE 3: SHORT WRITTEN */}
-            {currentQuestion.type === 'short_written' && (
-              <div className="space-y-2">
-                <label className="block text-sm font-semibold text-slate-700 dark:text-slate-200">
-                  Qisqa yozma javobingiz:
-                </label>
-                <textarea
-                  rows={3}
-                  value={currentAns?.text ?? ''}
-                  onChange={(e) => updateAnswer(currentQuestion.id, { text: e.target.value }, false)}
-                  onBlur={() => void persistToFirestore(answersRef.current, warningsRef.current)}
-                  placeholder="Javobingizni shu yerga yozing..."
-                  className="w-full p-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-base text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0F5257]/25 focus:border-[#0F5257]"
-                />
-              </div>
-            )}
+            {/* TYPE 3: SHORT WRITTEN / ESSE */}
+            {currentQuestion.type === 'short_written' && (() => {
+              const isEssay =
+                currentQuestion.order === 45 ||
+                currentQuestion.prompt.toLowerCase().includes('esse');
+              const val = currentAns?.text ?? '';
+              const wordCount = val.trim() ? val.trim().split(/\s+/).length : 0;
+              return (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block text-sm font-semibold text-slate-700 dark:text-slate-200">
+                      {isEssay ? 'Esse matni (lotin yozuvida):' : 'Qisqa yozma javobingiz:'}
+                    </label>
+                    {isEssay && (
+                      <span
+                        className={`text-xs font-mono font-semibold tabular-nums ${
+                          wordCount >= 100
+                            ? 'text-[#0F5257] dark:text-[#5EC2C7]'
+                            : 'text-amber-700 dark:text-amber-400'
+                        }`}
+                      >
+                        So&apos;zlar soni: {wordCount} / 100+
+                      </span>
+                    )}
+                  </div>
+                  <textarea
+                    rows={isEssay ? 10 : 3}
+                    value={val}
+                    onChange={(e) =>
+                      updateAnswer(currentQuestion.id, { text: e.target.value }, false)
+                    }
+                    onBlur={() => void persistToFirestore(answersRef.current, warningsRef.current)}
+                    placeholder={
+                      isEssay
+                        ? 'Esseni shu yerga yozing (kamida 100 ta so‘z)...'
+                        : 'Javobingizni shu yerga yozing...'
+                    }
+                    className="w-full p-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-base text-slate-900 dark:text-slate-100 leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#0F5257]/25 focus:border-[#0F5257]"
+                  />
+                </div>
+              );
+            })()}
 
             {/* TYPE 4: TWO-PART WRITTEN */}
             {currentQuestion.type === 'two_part_written' && (

@@ -10,11 +10,26 @@ import {
   where,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
-import { db } from './firebase';
+import {
+  DEFAULT_RASCH_CONFIG,
+  normalizeRaschConfig,
+  type RaschConfig,
+  type RaschGradeLabel,
+  type RaschItemStat,
+  type RaschPersonEstimate,
+} from '../shared/rasch.ts';
+import { auth, db } from './firebase';
+import {
+  ONA_TILI_10_VARIANT_MOCK,
+  ONA_TILI_10_VARIANT_MOCK_ID,
+} from './data/onaTili10VariantMock';
 import {
   DEFAULT_MOCK_SUBJECT,
   type MockAnswerValue,
+  type MockCalibrationDoc,
+  type MockItemAnalysisEntry,
   type MockKeyDoc,
+  type MockKeyEntry,
   type MockPassage,
   type MockPublicResult,
   type MockQuestion,
@@ -65,6 +80,9 @@ export function mapMockTestDoc(id: string, data: Record<string, unknown>): MockT
     liveStartedAtMs:
       data.liveStartedAt instanceof Timestamp ? data.liveStartedAt.toMillis() : null,
     resultsPublished: Boolean(data.resultsPublished ?? false),
+    raschConfig: data.raschConfig
+      ? normalizeRaschConfig(data.raschConfig as Partial<RaschConfig>)
+      : { ...DEFAULT_RASCH_CONFIG },
     passages: passagesRaw as MockPassage[],
     questions: (questionsRaw as MockQuestion[]).slice().sort((a, b) => a.order - b.order),
     createdAtMs: data.createdAt instanceof Timestamp ? data.createdAt.toMillis() : undefined,
@@ -80,18 +98,35 @@ export async function fetchPublicMocks(): Promise<MockTest[]> {
       limit(100)
     );
     const snap = await getDocs(q);
-    return snap.docs
+    const list = snap.docs
       .map((d) => mapMockTestDoc(d.id, d.data() as Record<string, unknown>))
       .sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0));
+
+    const alreadyInList = list.some((m) => m.id === ONA_TILI_10_VARIANT_MOCK_ID);
+    if (!alreadyInList) {
+      try {
+        const directSnap = await getDoc(doc(db, 'mockTests', ONA_TILI_10_VARIANT_MOCK_ID));
+        if (!directSnap.exists()) {
+          list.push(ONA_TILI_10_VARIANT_MOCK);
+        }
+      } catch {
+        // Direct read denied for draft doc -> means it exists as draft, do not expose
+      }
+    }
+    return list;
   } catch {
-    return [];
+    return [ONA_TILI_10_VARIANT_MOCK];
   }
 }
 
 export async function fetchAllMocksAdmin(): Promise<MockTest[]> {
   const q = query(collection(db, 'mockTests'), orderBy('createdAt', 'desc'), limit(100));
   const snap = await getDocs(q);
-  return snap.docs.map((d) => mapMockTestDoc(d.id, d.data() as Record<string, unknown>));
+  const list = snap.docs.map((d) => mapMockTestDoc(d.id, d.data() as Record<string, unknown>));
+  if (!list.some((m) => m.id === ONA_TILI_10_VARIANT_MOCK_ID)) {
+    list.push(ONA_TILI_10_VARIANT_MOCK);
+  }
+  return list;
 }
 
 export async function fetchMockKeyAdmin(mockId: string): Promise<MockKeyDoc> {
@@ -104,6 +139,41 @@ export async function fetchMockKeyAdmin(mockId: string): Promise<MockKeyDoc> {
     mockId: String(data.mockId ?? mockId),
     keys: (data.keys as MockKeyDoc['keys']) ?? {},
   };
+}
+
+export async function fetchMockCalibration(mockId: string): Promise<MockCalibrationDoc | null> {
+  try {
+    const snap = await getDoc(doc(db, 'mockCalibration', mockId));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return {
+      mockId: String(data.mockId ?? mockId),
+      enabled: Boolean(data.enabled ?? true),
+      isCalibrated: Boolean(data.isCalibrated ?? false),
+      isProvisional: Boolean(data.isProvisional ?? true),
+      participantCount: Number(data.participantCount ?? 0),
+      minSampleSize: Number(data.minSampleSize ?? 10),
+      scaleMean: Number(data.scaleMean ?? 50),
+      scaleSlope: Number(data.scaleSlope ?? 10),
+      thresholds: (data.thresholds as MockCalibrationDoc['thresholds']) ?? {
+        c: 46,
+        cPlus: 50,
+        b: 55,
+        bPlus: 60,
+        a: 65,
+        aPlus: 70,
+      },
+      personReliability: Number(data.personReliability ?? 0),
+      cronbachAlpha: Number(data.cronbachAlpha ?? 0),
+      meanTheta: Number(data.meanTheta ?? 0),
+      sdTheta: Number(data.sdTheta ?? 0),
+      itemStats: Array.isArray(data.itemStats) ? (data.itemStats as RaschItemStat[]) : [],
+      calibratedAtMs:
+        data.calibratedAt instanceof Timestamp ? data.calibratedAt.toMillis() : undefined,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export function mapMockResultDoc(id: string, data: Record<string, unknown>): MockResultDoc {
@@ -127,6 +197,19 @@ export function mapMockResultDoc(id: string, data: Record<string, unknown>): Moc
     questionGrades: (data.questionGrades as Record<string, MockQuestionGrade>) ?? undefined,
     needsManualReview:
       typeof data.needsManualReview === 'boolean' ? data.needsManualReview : undefined,
+    rawScore: typeof data.rawScore === 'number' ? data.rawScore : undefined,
+    maxRawScore: typeof data.maxRawScore === 'number' ? data.maxRawScore : undefined,
+    correctCount: typeof data.correctCount === 'number' ? data.correctCount : undefined,
+    incorrectCount: typeof data.incorrectCount === 'number' ? data.incorrectCount : undefined,
+    totalGradedQuestions:
+      typeof data.totalGradedQuestions === 'number' ? data.totalGradedQuestions : undefined,
+    theta: typeof data.theta === 'number' ? data.theta : undefined,
+    thetaSe: typeof data.thetaSe === 'number' ? data.thetaSe : undefined,
+    raschScore: typeof data.raschScore === 'number' ? data.raschScore : undefined,
+    grade: typeof data.grade === 'string' ? (data.grade as RaschGradeLabel) : undefined,
+    isProvisional: typeof data.isProvisional === 'boolean' ? data.isProvisional : undefined,
+    personFitInfit: typeof data.personFitInfit === 'number' ? data.personFitInfit : undefined,
+    personFitOutfit: typeof data.personFitOutfit === 'number' ? data.personFitOutfit : undefined,
   };
 }
 
@@ -148,7 +231,102 @@ export async function fetchMockPublicResult(
     rank: Number(data.rank ?? 0),
     totalParticipants: Number(data.totalParticipants ?? 0),
     publishedAtMs: data.publishedAt instanceof Timestamp ? data.publishedAt.toMillis() : Date.now(),
+    raschEnabled: typeof data.raschEnabled === 'boolean' ? data.raschEnabled : undefined,
+    raschScore: typeof data.raschScore === 'number' ? data.raschScore : undefined,
+    grade: typeof data.grade === 'string' ? (data.grade as RaschGradeLabel) : undefined,
+    correctCount: typeof data.correctCount === 'number' ? data.correctCount : undefined,
+    incorrectCount: typeof data.incorrectCount === 'number' ? data.incorrectCount : undefined,
+    totalQuestions: typeof data.totalQuestions === 'number' ? data.totalQuestions : undefined,
+    theta: typeof data.theta === 'number' ? data.theta : undefined,
+    thetaSe: typeof data.thetaSe === 'number' ? data.thetaSe : undefined,
+    isProvisional: typeof data.isProvisional === 'boolean' ? data.isProvisional : undefined,
+    rawScore: typeof data.rawScore === 'number' ? data.rawScore : undefined,
+    maxRawScore: typeof data.maxRawScore === 'number' ? data.maxRawScore : undefined,
+    itemAnalysis: Array.isArray(data.itemAnalysis)
+      ? (data.itemAnalysis as MockItemAnalysisEntry[])
+      : undefined,
   };
+}
+
+export interface ServerMockScoreResponse {
+  available: boolean;
+  message?: string;
+  raschEnabled?: boolean;
+  raschScore?: number;
+  grade?: RaschGradeLabel;
+  theta?: number;
+  thetaSe?: number;
+  isProvisional?: boolean;
+  rawScore?: number;
+  maxRawScore?: number;
+  correctCount?: number;
+  incorrectCount?: number;
+  ungradedCount?: number;
+  totalQuestions?: number;
+  needsManualReview?: boolean;
+  itemAnalysis?: MockItemAnalysisEntry[];
+}
+
+export async function requestServerMockScore(
+  mockId: string,
+  answers: Record<string, MockAnswerValue>
+): Promise<ServerMockScoreResponse | null> {
+  try {
+    const res = await fetch('/api/mock/score', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mockId, answers }),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as ServerMockScoreResponse;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchAdminBuiltinKeys(
+  mockId: string
+): Promise<Record<string, MockKeyEntry> | null> {
+  const token = await auth.currentUser?.getIdToken();
+  if (!token) return null;
+  const res = await fetch(`/api/admin/builtin-keys/${encodeURIComponent(mockId)}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) return null;
+  const data = (await res.json()) as { keys?: Record<string, MockKeyEntry> };
+  return data.keys ?? null;
+}
+
+export interface ServerCalibrationResponse {
+  ok: boolean;
+  mockId: string;
+  published: boolean;
+  calibration: MockCalibrationDoc;
+  participantEstimates: Record<string, RaschPersonEstimate>;
+}
+
+export async function requestServerRaschCalibrate(params: {
+  mockId: string;
+  raschConfig?: Partial<RaschConfig>;
+  publishResults?: boolean;
+}): Promise<ServerCalibrationResponse> {
+  const token = await auth.currentUser?.getIdToken();
+  if (!token) {
+    throw new Error('Admin sessiyasi topilmadi. Qayta kiring.');
+  }
+  const res = await fetch('/api/rasch/calibrate', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(params),
+  });
+  const data = (await res.json()) as ServerCalibrationResponse & { error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || 'Serverda Rasch kalibratsiyasi bajarilmadi.');
+  }
+  return data;
 }
 
 function toFirestoreValue(val: unknown): Record<string, unknown> {

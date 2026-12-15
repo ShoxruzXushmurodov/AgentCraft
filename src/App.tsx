@@ -8,6 +8,7 @@ import { MockRegistrationForm } from './components/MockRegistrationForm';
 import { MockRulesModal } from './components/MockRulesModal';
 import { MockSolveScreen } from './components/MockSolveScreen';
 import { MockWaitingRoom } from './components/MockWaitingRoom';
+import { RaschResultCard } from './components/RaschResultCard';
 import {
   ContactSection,
   CoursesSection,
@@ -45,6 +46,7 @@ import {
   fetchMockSubjects,
   fetchPublicMocks,
   getMockResultDocId,
+  type ServerMockScoreResponse,
 } from './mockFirebase';
 import {
   DEFAULT_MOCK_SUBJECT,
@@ -108,6 +110,9 @@ export default function App() {
   const [mockRemainingSeconds, setMockRemainingSeconds] = useState<number>(3600);
   const [mockCompleteStatus, setMockCompleteStatus] = useState<'topshirildi' | 'vaqt tugadi'>(
     'topshirildi'
+  );
+  const [mockCompleteSummary, setMockCompleteSummary] = useState<ServerMockScoreResponse | null>(
+    null
   );
 
   useEffect(() => {
@@ -250,11 +255,13 @@ export default function App() {
     if (existingLock) {
       setSelectedMock(mock);
       setMockCompleteStatus(existingLock.status);
+      setMockCompleteSummary(existingLock.serverSummary ?? null);
       setMode('mock_complete');
       return;
     }
     setSelectedMock(mock);
     setMockCandidate(null);
+    setMockCompleteSummary(null);
     setMockError(null);
     setMode('mock_register');
   }, []);
@@ -401,8 +408,9 @@ export default function App() {
           mock={selectedMock}
           candidate={mockCandidate}
           initialRemainingSeconds={mockRemainingSeconds}
-          onComplete={(status) => {
+          onComplete={(status, serverSummary) => {
             setMockCompleteStatus(status);
+            setMockCompleteSummary(serverSummary ?? null);
             setMockCandidate(null);
             setMode('mock_complete');
           }}
@@ -516,16 +524,16 @@ export default function App() {
           )}
 
           {mode === 'mock_complete' && (
-            <div className="max-w-2xl mx-auto px-4 sm:px-6 py-12 sm:py-20">
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-10 text-center space-y-6">
+            <div className="max-w-2xl mx-auto px-4 sm:px-6 py-10 sm:py-16 space-y-6">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 text-center space-y-5">
                 {mockCompleteStatus === 'vaqt tugadi' ? (
                   <Clock
-                    className="w-14 h-14 text-amber-600 dark:text-amber-400 mx-auto"
+                    className="w-12 h-12 text-amber-600 dark:text-amber-400 mx-auto"
                     aria-hidden="true"
                   />
                 ) : (
                   <CheckCircle2
-                    className="w-14 h-14 text-[#0F5257] dark:text-[#5EC2C7] mx-auto"
+                    className="w-12 h-12 text-[#0F5257] dark:text-[#5EC2C7] mx-auto"
                     aria-hidden="true"
                   />
                 )}
@@ -539,12 +547,33 @@ export default function App() {
                       ? 'Vaqt tugadi — javoblaringiz saqlandi'
                       : 'Mock muvaffaqiyatli topshirildi!'}
                   </h1>
-                  <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-                    Barcha javoblaringiz tizimga yozildi. Natijalar admin tomonidan tekshirilib
-                    e&apos;lon qilingach, Mocklar bo&apos;limida &quot;Natijani ko&apos;rish&quot;
-                    tugmasi orqali balingiz va o&apos;rningizni ko&apos;rishingiz mumkin.
+                  <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {mockCompleteSummary?.available
+                      ? "Dastlabki Rasch 1PL natijangiz serverda hisoblandi. Yakuniy reyting va kalibratsiya admin e'lon qilganidan so'ng \"Natijani ko'rish\" bo'limida yangilanadi."
+                      : "Barcha javoblaringiz tizimga yozildi. Natijalar admin tomonidan tekshirilib e'lon qilingach, Mocklar bo'limida \"Natijani ko'rish\" tugmasi orqali balingiz, darajangiz va o'rningizni ko'rishingiz mumkin."}
                   </p>
                 </div>
+
+                {mockCompleteSummary?.available && (
+                  <RaschResultCard
+                    title={selectedMock?.title ?? 'Mock imtihon'}
+                    raschEnabled={mockCompleteSummary.raschEnabled}
+                    raschScore={mockCompleteSummary.raschScore}
+                    grade={mockCompleteSummary.grade}
+                    theta={mockCompleteSummary.theta}
+                    thetaSe={mockCompleteSummary.thetaSe}
+                    isProvisional={mockCompleteSummary.isProvisional}
+                    rawScore={mockCompleteSummary.rawScore}
+                    maxRawScore={mockCompleteSummary.maxRawScore}
+                    correctCount={mockCompleteSummary.correctCount}
+                    incorrectCount={mockCompleteSummary.incorrectCount}
+                    totalQuestions={
+                      mockCompleteSummary.totalQuestions ?? selectedMock?.questions.length ?? 0
+                    }
+                    itemAnalysis={mockCompleteSummary.itemAnalysis}
+                    needsManualReview={mockCompleteSummary.needsManualReview}
+                  />
+                )}
 
                 <div className="flex flex-col sm:flex-row gap-3 pt-2">
                   <button
