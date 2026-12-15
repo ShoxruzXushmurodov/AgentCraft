@@ -5,120 +5,33 @@
       "description": "Nomzodning ro'yxatdan o'tish ma'lumotlari, test javoblari, holati va ogohlantirishlar jurnali.",
       "type": "object",
       "properties": {
-        "name": {
-          "type": "string",
-          "description": "Nomzodning ism va familiyasi (kamida 2 so'z).",
-          "minLength": 3,
-          "maxLength": 120
-        },
-        "age": {
-          "type": "integer",
-          "description": "Nomzodning yoshi (5 dan 120 gacha, cheklov olib tashlangan)."
-        },
-        "telegram": {
-          "type": "string",
-          "description": "Telegram username (@ bilan boshlanadi).",
-          "minLength": 6,
-          "maxLength": 33,
-          "pattern": "^@[a-zA-Z0-9_]{5,32}$"
-        },
-        "region": {
-          "type": "string",
-          "description": "O'zbekistonning 14 ta viloyatidan biri.",
-          "minLength": 3,
-          "maxLength": 80
-        },
-        "district": {
-          "type": "string",
-          "description": "Tuman yoki shahar nomi.",
-          "minLength": 2,
-          "maxLength": 100
-        },
-        "testId": {
-          "type": "string",
-          "description": "Topshirilayotgan test identifikatori.",
-          "minLength": 1,
-          "maxLength": 40
-        },
-        "testTitle": {
-          "type": "string",
-          "description": "Topshirilayotgan test nomi.",
-          "minLength": 2,
-          "maxLength": 150
-        },
-        "answers": {
-          "type": "string",
-          "description": "Savollar javoblari ketma-ketligi (A, B, C, D yoki -).",
-          "minLength": 1,
-          "maxLength": 50,
-          "pattern": "^[ABCD-]{1,50}$"
-        },
-        "status": {
-          "type": "string",
-          "description": "Test holati.",
-          "enum": ["jarayonda", "topshirildi", "vaqt tugadi", "chiqib ketgan"]
-        },
-        "startedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Test boshlangan server vaqti."
-        },
-        "finishedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Test yakunlangan server vaqti."
-        },
-        "warnings": {
-          "type": "array",
-          "description": "Qoidabuzarlik va ogohlantirishlar ro'yxati (maksimum 50 ta)."
-        }
+        "name": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "age": { "type": "integer" },
+        "telegram": { "type": "string", "minLength": 6, "maxLength": 33, "pattern": "^@[a-zA-Z0-9_]{5,32}$" },
+        "region": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "district": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "testId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "testTitle": { "type": "string", "minLength": 2, "maxLength": 150 },
+        "answers": { "type": "string", "minLength": 1, "maxLength": 50, "pattern": "^[ABCD-]{1,50}$" },
+        "status": { "type": "string", "enum": ["jarayonda", "topshirildi", "vaqt tugadi", "chiqib ketgan"] },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "finishedAt": { "type": "string", "format": "date-time" },
+        "warnings": { "type": "array" }
       },
-      "required": [
-        "name",
-        "age",
-        "telegram",
-        "region",
-        "district",
-        "testId",
-        "testTitle",
-        "answers",
-        "status",
-        "startedAt",
-        "finishedAt",
-        "warnings"
-      ]
+      "required": ["name", "age", "telegram", "region", "district", "testId", "testTitle", "answers", "status", "startedAt", "finishedAt", "warnings"]
     },
     "CustomTest": {
       "title": "CustomTest",
       "description": "Admin tomonidan qo'shilgan test va uning savollari.",
       "type": "object",
       "properties": {
-        "title": {
-          "type": "string",
-          "minLength": 3,
-          "maxLength": 150
-        },
-        "description": {
-          "type": "string",
-          "maxLength": 1000
-        },
-        "durationMinutes": {
-          "type": "integer"
-        },
-        "isActive": {
-          "type": "boolean"
-        },
-        "questions": {
-          "type": "array"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "title": { "type": "string", "minLength": 3, "maxLength": 150 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "durationMinutes": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "questions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "description", "durationMinutes", "isActive", "questions", "createdAt", "updatedAt"]
     },
@@ -127,31 +40,12 @@
       "description": "Admin tomonidan qo'shilgan kurs va videodarsliklar ro'yxati.",
       "type": "object",
       "properties": {
-        "title": {
-          "type": "string",
-          "minLength": 3,
-          "maxLength": 150
-        },
-        "description": {
-          "type": "string",
-          "maxLength": 1500
-        },
-        "category": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 80
-        },
-        "lessons": {
-          "type": "array"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "title": { "type": "string", "minLength": 3, "maxLength": 150 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "lessons": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "description", "category", "lessons", "createdAt", "updatedAt"]
     },
@@ -160,24 +54,10 @@
       "description": "Admin tomonidan bildirishnoma sifatida qo'shiladigan hodisa va e'lonlar.",
       "type": "object",
       "properties": {
-        "title": {
-          "type": "string",
-          "minLength": 3,
-          "maxLength": 150
-        },
-        "message": {
-          "type": "string",
-          "minLength": 3,
-          "maxLength": 2000
-        },
-        "type": {
-          "type": "string",
-          "enum": ["yangilik", "muhim", "ogohlantirish"]
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "title": { "type": "string", "minLength": 3, "maxLength": 150 },
+        "message": { "type": "string", "minLength": 3, "maxLength": 2000 },
+        "type": { "type": "string", "enum": ["yangilik", "muhim", "ogohlantirish"] },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "message", "type", "createdAt"]
     },
@@ -186,112 +66,135 @@
       "description": "Admin tomonidan tahrirlanadigan umumiy sayt sozlamalari va havolalari.",
       "type": "object",
       "properties": {
-        "siteName": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 80
-        },
-        "heroBadge": {
-          "type": "string",
-          "maxLength": 100
-        },
-        "heroTitle": {
-          "type": "string",
-          "minLength": 3,
-          "maxLength": 180
-        },
-        "heroDescription": {
-          "type": "string",
-          "maxLength": 800
-        },
-        "adminTelegramUrl": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "supportTelegramUrl": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "supportYoutubeUrl": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "supportGithubUrl": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "footerText": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 150
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "siteName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "heroBadge": { "type": "string", "maxLength": 100 },
+        "heroTitle": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "heroDescription": { "type": "string", "maxLength": 800 },
+        "adminTelegramUrl": { "type": "string", "maxLength": 300 },
+        "supportTelegramUrl": { "type": "string", "maxLength": 300 },
+        "supportYoutubeUrl": { "type": "string", "maxLength": 300 },
+        "supportGithubUrl": { "type": "string", "maxLength": 300 },
+        "footerText": { "type": "string", "minLength": 2, "maxLength": 150 },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "siteName",
-        "heroBadge",
-        "heroTitle",
-        "heroDescription",
-        "adminTelegramUrl",
-        "supportTelegramUrl",
-        "supportYoutubeUrl",
-        "supportGithubUrl",
-        "footerText",
-        "updatedAt"
-      ]
+      "required": ["siteName", "heroBadge", "heroTitle", "heroDescription", "adminTelegramUrl", "supportTelegramUrl", "supportYoutubeUrl", "supportGithubUrl", "footerText", "updatedAt"]
+    },
+    "MockSubject": {
+      "title": "MockSubject",
+      "description": "Mock imtihon fanlari ro'yxati.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "createdAt"]
+    },
+    "MockTest": {
+      "title": "MockTest",
+      "description": "Mock imtihon savollari va matnlari (to'g'ri javoblar kalitisiz).",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "subjectId": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "subjectName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "mode": { "type": "string", "enum": ["jonli", "mashq"] },
+        "status": { "type": "string", "enum": ["draft", "upcoming", "live", "closed"] },
+        "durationMinutes": { "type": "integer" },
+        "minAge": { "type": "integer" },
+        "maxAge": { "type": "integer" },
+        "startsAt": { "type": "string", "format": "date-time" },
+        "liveStartedAt": { "type": "string", "format": "date-time" },
+        "resultsPublished": { "type": "boolean" },
+        "passages": { "type": "array" },
+        "questions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subjectId", "subjectName", "mode", "status", "durationMinutes", "resultsPublished", "passages", "questions", "createdAt", "updatedAt"]
+    },
+    "MockKey": {
+      "title": "MockKey",
+      "description": "Mock imtihon uchun faqat admin o'qiydigan to'g'ri javoblar kaliti.",
+      "type": "object",
+      "properties": {
+        "mockId": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "keys": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mockId", "keys", "updatedAt"]
+    },
+    "MockResult": {
+      "title": "MockResult",
+      "description": "Ishtirokchining mock javoblari, ballari va ogohlantirishlari.",
+      "type": "object",
+      "properties": {
+        "mockId": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "mockTitle": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "name": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "age": { "type": "integer" },
+        "telegram": { "type": "string", "minLength": 6, "maxLength": 33, "pattern": "^@[a-zA-Z0-9_]{5,32}$" },
+        "region": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "district": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "answers": { "type": "object" },
+        "status": { "type": "string", "enum": ["jarayonda", "topshirildi", "vaqt tugadi"] },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "finishedAt": { "type": "string", "format": "date-time" },
+        "warnings": { "type": "array" },
+        "testScore": { "type": "number" },
+        "writtenScore": { "type": "number" },
+        "totalScore": { "type": "number" },
+        "questionGrades": { "type": "object" },
+        "needsManualReview": { "type": "boolean" }
+      },
+      "required": ["mockId", "mockTitle", "name", "age", "telegram", "region", "district", "answers", "status", "startedAt", "finishedAt", "warnings"]
+    },
+    "MockPublic": {
+      "title": "MockPublic",
+      "description": "Natijalar e'lon qilingandan keyin ishtirokchi ko'ra oladigan faqat jami ball va o'rin hujjati.",
+      "type": "object",
+      "properties": {
+        "mockId": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "mockTitle": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "telegram": { "type": "string", "minLength": 6, "maxLength": 33 },
+        "totalScore": { "type": "number" },
+        "rank": { "type": "integer" },
+        "totalParticipants": { "type": "integer" },
+        "publishedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mockId", "mockTitle", "telegram", "totalScore", "rank", "totalParticipants", "publishedAt"]
+    },
+    "MockWaiting": {
+      "title": "MockWaiting",
+      "description": "Jonli mock kutish xonasidagi faol ishtirokchilar hisoblagichi (PII saqlamaydi).",
+      "type": "object",
+      "properties": {
+        "mockId": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mockId", "joinedAt"]
     },
     "ServerClock": {
       "title": "ServerClock",
       "description": "Test taymerini server vaqtiga sinxronlash uchun vaqtinchalik yozuv.",
       "type": "object",
       "properties": {
-        "ts": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "ts": { "type": "string", "format": "date-time" }
       },
       "required": ["ts"]
     }
   },
   "firestore": {
-    "/results/{resultId}": {
-      "schema": {
-        "$ref": "#/entities/CandidateResult"
-      },
-      "description": "Nomzodlarning test natijalari."
-    },
-    "/tests/{testId}": {
-      "schema": {
-        "$ref": "#/entities/CustomTest"
-      },
-      "description": "Admin tomonidan qo'shilgan testlar."
-    },
-    "/courses/{courseId}": {
-      "schema": {
-        "$ref": "#/entities/Course"
-      },
-      "description": "Admin tomonidan qo'shilgan kurslar va videodarsliklar."
-    },
-    "/events/{eventId}": {
-      "schema": {
-        "$ref": "#/entities/SiteEvent"
-      },
-      "description": "Hodisalar va bildirishnomalar."
-    },
-    "/settings/{settingId}": {
-      "schema": {
-        "$ref": "#/entities/SiteSettings"
-      },
-      "description": "Sayt sozlamalari (settings/site)."
-    },
-    "/server_clocks/{clockId}": {
-      "schema": {
-        "$ref": "#/entities/ServerClock"
-      },
-      "description": "Qurilma soatidan mustaqil server vaqtini olish uchun sinxronizatsiya yozuvlari."
-    }
+    "/results/{resultId}": { "schema": { "$ref": "#/entities/CandidateResult" }, "description": "AgentCraft testi natijalari." },
+    "/tests/{testId}": { "schema": { "$ref": "#/entities/CustomTest" }, "description": "Admin qo'shgan testlar." },
+    "/courses/{courseId}": { "schema": { "$ref": "#/entities/Course" }, "description": "Kurslar va videodarsliklar." },
+    "/events/{eventId}": { "schema": { "$ref": "#/entities/SiteEvent" }, "description": "Hodisalar va bildirishnomalar." },
+    "/settings/{settingId}": { "schema": { "$ref": "#/entities/SiteSettings" }, "description": "Sayt sozlamalari." },
+    "/mockSubjects/{subjectId}": { "schema": { "$ref": "#/entities/MockSubject" }, "description": "Mock fanlari." },
+    "/mockTests/{mockId}": { "schema": { "$ref": "#/entities/MockTest" }, "description": "Mock imtihonlar." },
+    "/mockKeys/{mockId}": { "schema": { "$ref": "#/entities/MockKey" }, "description": "Mock to'g'ri javoblar kaliti (faqat admin)." },
+    "/mockResults/{docId}": { "schema": { "$ref": "#/entities/MockResult" }, "description": "Mock ishtirokchilari natijalari." },
+    "/mockPublic/{docId}": { "schema": { "$ref": "#/entities/MockPublic" }, "description": "E'lon qilingan ommaviy natijalar (faqat ball va o'rin)." },
+    "/mockWaiting/{waitId}": { "schema": { "$ref": "#/entities/MockWaiting" }, "description": "Jonli mock kutish xonasi hisoblagichi." },
+    "/server_clocks/{clockId}": { "schema": { "$ref": "#/entities/ServerClock" }, "description": "Server vaqti sinxronizatsiyasi." }
   }
 }

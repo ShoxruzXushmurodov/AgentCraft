@@ -32,7 +32,7 @@ import {
 import { downloadTestResultPdf } from '../utils/pdfExport';
 import { getTestLock, type StoredTestLock, type ThemeMode } from '../utils/storage';
 
-export type PublicTab = 'home' | 'tests' | 'courses' | 'events' | 'users' | 'contact';
+export type PublicTab = 'home' | 'tests' | 'mock' | 'courses' | 'events' | 'users' | 'contact';
 
 interface SiteHeaderProps {
   activeTab: PublicTab;
@@ -46,6 +46,7 @@ interface SiteHeaderProps {
 const NAV_ITEMS: Array<{ id: PublicTab; label: string }> = [
   { id: 'home', label: 'Bosh sahifa' },
   { id: 'tests', label: 'Test' },
+  { id: 'mock', label: 'Mock' },
   { id: 'courses', label: 'Kurslar' },
   { id: 'events', label: 'Hodisalar' },
   { id: 'users', label: 'Foydalanuvchilar' },
@@ -253,6 +254,7 @@ const BackToHomeBar: React.FC<BackToHomeBarProps> = ({ onBackToHome }) => (
 interface HomeSectionProps {
   settings: SiteSettingsData;
   tests: TestDefinition[];
+  mocksCount?: number;
   courses: CourseItem[];
   events: SiteEventItem[];
   onStartTest: (test: TestDefinition) => void;
@@ -262,6 +264,7 @@ interface HomeSectionProps {
 export const HomeSection: React.FC<HomeSectionProps> = ({
   settings,
   tests,
+  mocksCount = 0,
   courses,
   events,
   onStartTest,
@@ -314,23 +317,32 @@ export const HomeSection: React.FC<HomeSectionProps> = ({
           </p>
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
-            {primaryTest && (
+            {primaryTest ? (
               <button
                 type="button"
                 onClick={() => onStartTest(primaryTest)}
-                className="min-h-[52px] px-7 py-3.5 rounded-xl bg-[#0F5257] hover:bg-[#0A3D41] text-white font-semibold text-base sm:text-lg inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="min-h-[56px] px-7 py-3.5 rounded-xl bg-[#0F5257] hover:bg-[#0A3D41] text-white font-semibold text-base sm:text-lg inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
-                <span>Testni boshlash</span>
+                <span>AgentCraft testi</span>
+                <ArrowRight className="w-5 h-5" aria-hidden="true" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onSelectTab('tests')}
+                className="min-h-[56px] px-7 py-3.5 rounded-xl bg-[#0F5257] hover:bg-[#0A3D41] text-white font-semibold text-base sm:text-lg inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <span>AgentCraft testi</span>
                 <ArrowRight className="w-5 h-5" aria-hidden="true" />
               </button>
             )}
             <button
               type="button"
-              onClick={() => onSelectTab('courses')}
-              className="min-h-[52px] px-6 py-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              onClick={() => onSelectTab('mock')}
+              className="min-h-[56px] px-7 py-3.5 rounded-xl border-2 border-[#0F5257] dark:border-[#5EC2C7] bg-white dark:bg-slate-900 hover:bg-[#EAF3F3] dark:hover:bg-[#0F5257]/20 text-[#0F5257] dark:text-[#5EC2C7] font-semibold text-base sm:text-lg inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <BookOpen className="w-5 h-5" aria-hidden="true" />
-              <span>Kurslarni ko&apos;rish</span>
+              <span>Mock</span>
             </button>
           </div>
         </div>
@@ -349,6 +361,20 @@ export const HomeSection: React.FC<HomeSectionProps> = ({
                 <p className="font-semibold text-slate-900 dark:text-slate-100">Testlar</p>
                 <p className="text-sm text-slate-500 dark:text-slate-400 tabular-nums">
                   {activeTests.length} ta faol test mavjud
+                </p>
+              </div>
+              <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onSelectTab('mock')}
+              className="w-full min-h-[56px] py-3 flex items-center justify-between gap-4 text-left hover:text-[#0F5257] dark:hover:text-[#5EC2C7] transition-colors cursor-pointer"
+            >
+              <div>
+                <p className="font-semibold text-slate-900 dark:text-slate-100">Mock imtihonlar</p>
+                <p className="text-sm text-slate-500 dark:text-slate-400 tabular-nums">
+                  {mocksCount} ta jonli va mashq mock
                 </p>
               </div>
               <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />

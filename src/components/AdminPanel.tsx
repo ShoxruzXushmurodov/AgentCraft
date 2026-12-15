@@ -20,6 +20,7 @@ import {
   Bell,
   BookOpen,
   CheckCircle2,
+  ClipboardCheck,
   Clock,
   Download,
   FileDown,
@@ -64,10 +65,13 @@ import {
 } from '../firebase';
 import { downloadTestResultPdf } from '../utils/pdfExport';
 import type { ThemeMode } from '../utils/storage';
+import type { MockSubject } from '../types/mock';
+import { MockAdminTab } from './MockAdminTab';
 
 interface AdminPanelProps {
   settings: SiteSettingsData;
   tests: TestDefinition[];
+  mockSubjects: MockSubject[];
   courses: CourseItem[];
   events: SiteEventItem[];
   theme: ThemeMode;
@@ -76,7 +80,7 @@ interface AdminPanelProps {
   onBackToHome: () => void;
 }
 
-type AdminTab = 'users' | 'tests' | 'courses' | 'events' | 'settings';
+type AdminTab = 'users' | 'tests' | 'mocks' | 'courses' | 'events' | 'settings';
 type StatusFilter = 'all' | TestStatus;
 
 const STATUS_META: Record<
@@ -145,6 +149,7 @@ function makeDocId(prefix: string): string {
 export const AdminPanel: React.FC<AdminPanelProps> = ({
   settings,
   tests,
+  mockSubjects,
   courses,
   events,
   theme,
@@ -764,6 +769,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               [
                 { id: 'users', label: 'Foydalanuvchilar', Icon: Users },
                 { id: 'tests', label: 'Testlar', Icon: ListChecks },
+                { id: 'mocks', label: 'Mocklar', Icon: ClipboardCheck },
                 { id: 'courses', label: 'Kurslar', Icon: BookOpen },
                 { id: 'events', label: 'Hodisalar', Icon: Bell },
                 { id: 'settings', label: 'Sozlamalar', Icon: Settings },
@@ -1067,6 +1073,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               )}
             </section>
           </>
+        )}
+
+        {/* TAB 2.5: MOCKLAR */}
+        {activeTab === 'mocks' && (
+          <MockAdminTab
+            subjects={mockSubjects}
+            onRefreshPublicData={onRefreshPublicData}
+            onNotify={showToast}
+          />
         )}
 
         {/* TAB 2: TESTLAR */}

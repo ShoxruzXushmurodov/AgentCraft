@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { CheckCircle2, Clock } from 'lucide-react';
 import { AdminPanel } from './components/AdminPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { MockBrowseSection } from './components/MockBrowseSection';
+import { MockRegistrationForm } from './components/MockRegistrationForm';
+import { MockRulesModal } from './components/MockRulesModal';
+import { MockSolveScreen } from './components/MockSolveScreen';
+import { MockWaitingRoom } from './components/MockWaitingRoom';
 import {
   ContactSection,
   CoursesSection,
@@ -36,6 +42,17 @@ import {
   type CandidateRegistration,
 } from './firebase';
 import {
+  fetchMockSubjects,
+  fetchPublicMocks,
+  getMockResultDocId,
+} from './mockFirebase';
+import {
+  DEFAULT_MOCK_SUBJECT,
+  type MockSubject,
+  type MockTest,
+} from './types/mock';
+import { getMockSubmissionLock } from './utils/mockStorage';
+import {
   getAllTestLocks,
   getStoredTheme,
   getTestLock,
@@ -44,7 +61,18 @@ import {
   type ThemeMode,
 } from './utils/storage';
 
-type AppMode = 'public' | 'register' | 'rules' | 'testing' | 'locked' | 'admin';
+type AppMode =
+  | 'public'
+  | 'register'
+  | 'rules'
+  | 'testing'
+  | 'locked'
+  | 'admin'
+  | 'mock_register'
+  | 'mock_rules'
+  | 'mock_waiting'
+  | 'mock_solving'
+  | 'mock_complete';
 
 export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(() => getStoredTheme());
@@ -55,7 +83,10 @@ export default function App() {
   const [customTests, setCustomTests] = useState<TestDefinition[]>([]);
   const [courses, setCourses] = useState<CourseItem[]>([]);
   const [events, setEvents] = useState<SiteEventItem[]>([]);
+  const [mockSubjects, setMockSubjects] = useState<MockSubject[]>([DEFAULT_MOCK_SUBJECT]);
+  const [publicMocks, setPublicMocks] = useState<MockTest[]>([]);
 
+  // Existing AgentCraft Test State
   const [selectedTest, setSelectedTest] = useState<TestDefinition>(DEFAULT_TEST_DEFINITION);
   const [lockedState, setLockedState] = useState<StoredTestLock | null>(null);
   const [localSubmissions, setLocalSubmissions] = useState<StoredTestLock[]>(() =>
@@ -67,6 +98,17 @@ export default function App() {
   const [isStartingTest, setIsStartingTest] = useState(false);
   const [testPerfStart, setTestPerfStart] = useState<number>(0);
   const [testStartedAtMs, setTestStartedAtMs] = useState<number>(Date.now());
+
+  // Mock Exam Flow State
+  const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
+  const [selectedMock, setSelectedMock] = useState<MockTest | null>(null);
+  const [mockCandidate, setMockCandidate] = useState<CandidateRegistration | null>(null);
+  const [mockError, setMockError] = useState<string | null>(null);
+  const [isStartingMock, setIsStartingMock] = useState(false);
+  const [mockRemainingSeconds, setMockRemainingSeconds] = useState<number>(3600);
+  const [mockCompleteStatus, setMockCompleteStatus] = useState<'topshirildi' | 'vaqt tugadi'>(
+    'topshirildi'
+  );
 
   useEffect(() => {
     const root = document.documentElement;
@@ -83,16 +125,21 @@ export default function App() {
   }, []);
 
   const refreshPublicData = useCallback(async () => {
-    const [nextSettings, nextTests, nextCourses, nextEvents] = await Promise.all([
-      fetchSiteSettings(),
-      fetchPublicTests(),
-      fetchPublicCourses(),
-      fetchPublicEvents(),
-    ]);
+    const [nextSettings, nextTests, nextCourses, nextEvents, nextSubjects, nextMocks] =
+      await Promise.all([
+        fetchSiteSettings(),
+        fetchPublicTests(),
+        fetchPublicCourses(),
+        fetchPublicEvents(),
+        fetchMockSubjects(),
+        fetchPublicMocks(),
+      ]);
     setSettings(nextSettings);
     setCustomTests(nextTests);
     setCourses(nextCourses);
     setEvents(nextEvents);
+    setMockSubjects(nextSubjects);
+    setPublicMocks(nextMocks);
   }, []);
 
   useEffect(() => {
@@ -108,14 +155,19 @@ export default function App() {
     setMode('public');
     setActiveTab('home');
     setRulesError(null);
+    setMockError(null);
   }, []);
 
   const handleSelectTab = useCallback((tab: PublicTab) => {
     setMode('public');
     setActiveTab(tab);
     setLocalSubmissions(getAllTestLocks());
+    if (tab === 'mock') {
+      setSelectedSubjectId(null);
+    }
   }, []);
 
+  // --- Existing AgentCraft Test Handlers ---
   const handleStartTestRequest = useCallback((test: TestDefinition) => {
     const existingLock = getTestLock(test.id);
     if (existingLock) {
@@ -192,6 +244,120 @@ export default function App() {
     setMode('locked');
   };
 
+  // --- Mock Flow Handlers ---
+  const handleStartMockRequest = useCallback((mock: MockTest) => {
+    const existingLock = getMockSubmissionLock(mock.id);
+    if (existingLock) {
+      setSelectedMock(mock);
+      setMockCompleteStatus(existingLock.status);
+      setMode('mock_complete');
+      return;
+    }
+    setSelectedMock(mock);
+    setMockCandidate(null);
+    setMockError(null);
+    setMode('mock_register');
+  }, []);
+
+  const handleMockRegistrationSubmit = (data: CandidateRegistration) => {
+    setMockCandidate(data);
+    setMockError(null);
+    setMode('mock_rules');
+  };
+
+  const beginMockSolving = useCallback(
+    async (targetMock: MockTest, cand: CandidateRegistration, serverNowMs: number | null) => {
+      setIsStartingMock(true);
+      setMockError(null);
+
+      let remainingSec = targetMock.durationMinutes * 60;
+      if (targetMock.mode === 'jonli') {
+        const nowMs = serverNowMs ?? (await fetchServerClockMs());
+        const startAnchorMs = targetMock.liveStartedAtMs ?? targetMock.startsAtMs ?? nowMs;
+        const endMs = startAnchorMs + targetMock.durationMinutes * 60_000;
+        remainingSec = Math.max(0, Math.floor((endMs - nowMs) / 1000));
+        if (remainingSec <= 0 || targetMock.status === 'closed') {
+          setMockError("Ushbu jonli mockning vaqti tugagan.");
+          setMode('mock_rules');
+          setIsStartingMock(false);
+          return;
+        }
+      }
+
+      const docId = getMockResultDocId(targetMock.id, cand.telegram);
+      try {
+        await setDoc(doc(db, 'mockResults', docId), {
+          mockId: targetMock.id,
+          mockTitle: targetMock.title,
+          name: cand.name,
+          age: cand.age,
+          telegram: cand.telegram,
+          region: cand.region,
+          district: cand.district,
+          answers: {},
+          status: 'jarayonda',
+          startedAt: serverTimestamp(),
+          finishedAt: null,
+          warnings: [],
+        });
+
+        setSelectedMock(targetMock);
+        setMockRemainingSeconds(remainingSec);
+        setMode('mock_solving');
+      } catch (error) {
+        const code = (error as { code?: string })?.code ?? '';
+        const msg = error instanceof Error ? error.message : '';
+        if (
+          code === 'permission-denied' ||
+          msg.includes('PERMISSION_DENIED') ||
+          msg.includes('insufficient permissions')
+        ) {
+          setMockError(
+            "Ushbu Telegram username bilan bu mock allaqachon boshlangan yoki topshirilgan. Har bir ishtirokchi faqat bir marta qatnasha oladi."
+          );
+        } else {
+          setMockError(
+            "Mockni boshlashda tarmoq xatoligi yuz berdi. Internet aloqasini tekshirib, qayta urinib ko'ring."
+          );
+        }
+        setMode('mock_rules');
+      } finally {
+        setIsStartingMock(false);
+      }
+    },
+    []
+  );
+
+  const handleMockAgreeAndStart = async () => {
+    if (!selectedMock || !mockCandidate) return;
+    setIsStartingMock(true);
+    setMockError(null);
+
+    if (selectedMock.mode === 'jonli') {
+      const serverNowMs = await fetchServerClockMs();
+      if (selectedMock.status === 'closed') {
+        setMockError("Ushbu jonli mock yopilgan.");
+        setIsStartingMock(false);
+        return;
+      }
+      const isLiveYet =
+        selectedMock.status === 'live' ||
+        (selectedMock.startsAtMs !== null &&
+          selectedMock.startsAtMs !== undefined &&
+          serverNowMs >= selectedMock.startsAtMs);
+
+      if (!isLiveYet) {
+        setIsStartingMock(false);
+        setMode('mock_waiting');
+        return;
+      }
+      await beginMockSolving(selectedMock, mockCandidate, serverNowMs);
+      return;
+    }
+
+    await beginMockSolving(selectedMock, mockCandidate, null);
+  };
+
   const handleOpenAdmin = () => {
     setMode('admin');
   };
@@ -202,6 +368,7 @@ export default function App() {
         <AdminPanel
           settings={settings}
           tests={allTests}
+          mockSubjects={mockSubjects}
           courses={courses}
           events={events}
           theme={theme}
@@ -227,11 +394,38 @@ export default function App() {
     );
   }
 
+  if (mode === 'mock_solving' && selectedMock && mockCandidate) {
+    return (
+      <ErrorBoundary>
+        <MockSolveScreen
+          mock={selectedMock}
+          candidate={mockCandidate}
+          initialRemainingSeconds={mockRemainingSeconds}
+          onComplete={(status) => {
+            setMockCompleteStatus(status);
+            setMockCandidate(null);
+            setMode('mock_complete');
+          }}
+        />
+      </ErrorBoundary>
+    );
+  }
+
+  const headerActiveTab: PublicTab =
+    mode === 'register' || mode === 'rules' || mode === 'locked'
+      ? 'tests'
+      : mode === 'mock_register' ||
+          mode === 'mock_rules' ||
+          mode === 'mock_waiting' ||
+          mode === 'mock_complete'
+        ? 'mock'
+        : activeTab;
+
   return (
     <ErrorBoundary>
       <div className="min-h-screen bg-[#F7F9F9] dark:bg-[#090F13] text-slate-900 dark:text-slate-100 flex flex-col">
         <SiteHeader
-          activeTab={mode === 'register' || mode === 'rules' || mode === 'locked' ? 'tests' : activeTab}
+          activeTab={headerActiveTab}
           settings={settings}
           eventsCount={events.length}
           theme={theme}
@@ -273,10 +467,113 @@ export default function App() {
             </>
           )}
 
+          {(mode === 'mock_register' || mode === 'mock_rules') && selectedMock && (
+            <>
+              <MockRegistrationForm
+                mock={selectedMock}
+                submitError={mockError}
+                onSubmit={handleMockRegistrationSubmit}
+                onBack={() => {
+                  setMode('public');
+                  setActiveTab('mock');
+                }}
+              />
+              {mode === 'mock_rules' && mockCandidate && (
+                <MockRulesModal
+                  candidateName={mockCandidate.name}
+                  mockTitle={selectedMock.title}
+                  durationMinutes={selectedMock.durationMinutes}
+                  isStarting={isStartingMock}
+                  errorMessage={mockError}
+                  onAgreeAndStart={() => void handleMockAgreeAndStart()}
+                  onCancel={() => {
+                    setMockError(null);
+                    setMode('mock_register');
+                  }}
+                />
+              )}
+            </>
+          )}
+
+          {mode === 'mock_waiting' && selectedMock && mockCandidate && (
+            <MockWaitingRoom
+              mock={selectedMock}
+              candidateName={mockCandidate.name}
+              onLiveStarted={(updatedMock, serverNowMs) => {
+                void beginMockSolving(updatedMock, mockCandidate, serverNowMs);
+              }}
+              onMockClosed={() => {
+                setMockError("Ushbu jonli mock admin tomonidan yopildi.");
+                setMode('public');
+                setActiveTab('mock');
+                void refreshPublicData();
+              }}
+              onLeave={() => {
+                setMode('public');
+                setActiveTab('mock');
+              }}
+            />
+          )}
+
+          {mode === 'mock_complete' && (
+            <div className="max-w-2xl mx-auto px-4 sm:px-6 py-12 sm:py-20">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-10 text-center space-y-6">
+                {mockCompleteStatus === 'vaqt tugadi' ? (
+                  <Clock
+                    className="w-14 h-14 text-amber-600 dark:text-amber-400 mx-auto"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <CheckCircle2
+                    className="w-14 h-14 text-[#0F5257] dark:text-[#5EC2C7] mx-auto"
+                    aria-hidden="true"
+                  />
+                )}
+
+                <div className="space-y-2">
+                  <p className="text-sm font-semibold text-[#0F5257] dark:text-[#5EC2C7]">
+                    {selectedMock?.title ?? 'Mock imtihon'}
+                  </p>
+                  <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100">
+                    {mockCompleteStatus === 'vaqt tugadi'
+                      ? 'Vaqt tugadi — javoblaringiz saqlandi'
+                      : 'Mock muvaffaqiyatli topshirildi!'}
+                  </h1>
+                  <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Barcha javoblaringiz tizimga yozildi. Natijalar admin tomonidan tekshirilib
+                    e&apos;lon qilingach, Mocklar bo&apos;limida &quot;Natijani ko&apos;rish&quot;
+                    tugmasi orqali balingiz va o&apos;rningizni ko&apos;rishingiz mumkin.
+                  </p>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('public');
+                      setActiveTab('mock');
+                    }}
+                    className="flex-1 min-h-[48px] px-5 py-3 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 font-semibold cursor-pointer"
+                  >
+                    Mocklar ro&apos;yxatiga qaytish
+                  </button>
+                  <button
+                    type="button"
+                    onClick={goToHome}
+                    className="flex-1 min-h-[48px] px-5 py-3 rounded-xl bg-[#0F5257] hover:bg-[#0A3D41] text-white font-semibold cursor-pointer"
+                  >
+                    Bosh sahifaga qaytish
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {mode === 'public' && activeTab === 'home' && (
             <HomeSection
               settings={settings}
               tests={allTests}
+              mocksCount={publicMocks.length}
               courses={courses}
               events={events}
               onStartTest={handleStartTestRequest}
@@ -292,6 +589,17 @@ export default function App() {
                 setLockedState(lock);
                 setMode('locked');
               }}
+              onBackToHome={goToHome}
+            />
+          )}
+
+          {mode === 'public' && activeTab === 'mock' && (
+            <MockBrowseSection
+              subjects={mockSubjects}
+              mocks={publicMocks}
+              selectedSubjectId={selectedSubjectId}
+              onSelectSubject={setSelectedSubjectId}
+              onStartMock={handleStartMockRequest}
               onBackToHome={goToHome}
             />
           )}
