@@ -34,6 +34,13 @@ service cloud.firestore {
         && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidMockDocId(id) {
+      return id is string
+        && id.size() >= 5
+        && id.size() <= 120
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
     function isValidResultId(id) {
       return id is string
         && id.size() >= 5
@@ -506,12 +513,12 @@ service cloud.firestore {
     }
 
     match /mockResults/{docId} {
-      allow get: if isValidGenericId(docId)
-        && (isAdmin() || (isSignedIn() && existing().uid == request.auth.uid));
+      allow get: if isValidMockDocId(docId)
+        && (isAdmin() || (isSignedIn() && (resource == null || existing().uid == request.auth.uid)));
       allow list: if isAdmin() || (isSignedIn() && existing().uid == request.auth.uid);
-      allow delete: if isValidGenericId(docId) && isAdmin();
+      allow delete: if isValidMockDocId(docId) && isAdmin();
 
-      allow create: if isValidGenericId(docId)
+      allow create: if isValidMockDocId(docId)
         && isSignedIn()
         && isValidMockResultPayload(incoming())
         && 'uid' in incoming()
@@ -528,13 +535,14 @@ service cloud.firestore {
         ])
         && docId == (incoming().mockId + '_' + incoming().telegram.lower()[1:incoming().telegram.size()]);
 
-      allow update: if isValidGenericId(docId)
+      allow update: if isValidMockDocId(docId)
         && isSignedIn()
         && isValidMockResultPayload(incoming())
         && (
           (
             isAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'finishedAt',
               'testScore', 'writtenScore', 'totalScore', 'questionGrades', 'needsManualReview',
               'rawScore', 'maxRawScore', 'correctCount', 'incorrectCount', 'totalGradedQuestions',
               'theta', 'thetaSe', 'raschScore', 'grade', 'isProvisional',
@@ -565,10 +573,10 @@ service cloud.firestore {
     }
 
     match /mockPublic/{docId} {
-      allow get: if isValidGenericId(docId);
+      allow get: if isValidMockDocId(docId);
       allow list: if isAdmin();
-      allow create, update: if isValidGenericId(docId) && isAdmin() && isValidMockPublic(incoming()) && incoming().publishedAt == request.time;
-      allow delete: if isValidGenericId(docId) && isAdmin();
+      allow create, update: if isValidMockDocId(docId) && isAdmin() && isValidMockPublic(incoming()) && incoming().publishedAt == request.time;
+      allow delete: if isValidMockDocId(docId) && isAdmin();
     }
 
     match /mockCalibration/{mockId} {

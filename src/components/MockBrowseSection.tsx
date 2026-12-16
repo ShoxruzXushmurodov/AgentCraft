@@ -71,10 +71,15 @@ export const MockBrowseSection: React.FC<MockBrowseSectionProps> = ({
     : [];
 
   const runLookupForHandle = async (targetMock: MockTest, rawHandle: string) => {
-    const cleanTg = rawHandle.trim();
+    const trimmed = rawHandle.trim();
+    const cleanTg = trimmed ? (trimmed.startsWith('@') ? trimmed : `@${trimmed}`) : '';
     if (!VALIDATION_LIMITS.TELEGRAM_REGEX.test(cleanTg)) {
-      setLookupError("Telegram username @ bilan boshlanishi kerak (masalan: @username).");
+      setLookupError("Telegram username @ bilan boshlanishi kerak (5–32 ta lotin harf, raqam yoki _, masalan: @username).");
       return;
+    }
+
+    if (cleanTg !== rawHandle) {
+      setLookupTelegram(cleanTg);
     }
 
     const schedule = getMockScheduleInfo(targetMock, Date.now());
@@ -91,6 +96,10 @@ export const MockBrowseSection: React.FC<MockBrowseSectionProps> = ({
     setLookupError(null);
     setLookupResult(null);
     setLookupServerSummary(null);
+
+    console.log(
+      `[MockPublic Lookup] Natija qidirilmoqda: mockId=${targetMock.id}, username=${cleanTg}`
+    );
 
     try {
       const publicRes = await fetchMockPublicResult(targetMock.id, cleanTg);
@@ -113,6 +122,7 @@ export const MockBrowseSection: React.FC<MockBrowseSectionProps> = ({
             : undefined;
 
       if (fallbackAnswers) {
+        console.log('[MockPublic Lookup] Server /api/mock/score zaxira hisobi ishga tushmoqda...');
         const serverScore = await requestServerMockScore(targetMock.id, fallbackAnswers);
         if (serverScore?.available) {
           if (localLock) {
@@ -131,10 +141,12 @@ export const MockBrowseSection: React.FC<MockBrowseSectionProps> = ({
       }
 
       setLookupError(
-        "Bu username bo'yicha e'lon qilingan natija topilmadi. Agar siz boshqa qurilmadan kirgan bo'lsangiz, admin yakuniy reytingni e'lon qilganidan so'ng urinib ko'ring."
+        "Bu username bo'yicha e'lon qilingan natija topilmadi. Admin \"Natijalarni e'lon qilish\" tugmasini bosganidan so'ng qayta tekshiring."
       );
-    } catch {
-      setLookupError("Natijani tekshirishda xatolik yuz berdi.");
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      console.error('[MockPublic Lookup] O‘qishda xatolik:', error);
+      setLookupError(`Natijani o'qishda xatolik yuz berdi: ${msg}`);
     } finally {
       setLookupLoading(false);
     }

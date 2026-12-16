@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   collection,
   deleteDoc,
@@ -37,9 +38,10 @@ import {
   normalizeRaschConfig,
   type RaschConfig,
 } from '../../shared/rasch';
+import { ADMIN_EMAIL } from '../data/questions';
 import { ONA_TILI_10_VARIANT_MOCK_ID } from '../data/onaTili10VariantMock';
 import { ONA_TILI_6_VARIANT_MOCK_ID } from '../data/onaTili6VariantMock';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
   fetchAdminBuiltinKeys,
   fetchAllMocksAdmin,
@@ -190,10 +192,17 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
   const [jsonInput, setJsonInput] = useState('');
   const [jsonError, setJsonError] = useState<string | null>(null);
 
+  // Admin Google Auth & Error Tracking
+  const [adminUser, setAdminUser] = useState<User | null>(() => auth.currentUser);
+  const [mocksError, setMocksError] = useState<string | null>(null);
+
   // Results & Grading Subview State
   const [selectedResultsMockId, setSelectedResultsMockId] = useState<string>('');
   const [resultsList, setResultsList] = useState<MockResultDoc[]>([]);
   const [resultsKeyMap, setResultsKeyMap] = useState<Record<string, MockKeyEntry>>({});
+  const [keysLoaded, setKeysLoaded] = useState(false);
+  const [keyLoadError, setKeyLoadError] = useState<string | null>(null);
+  const [resultsError, setResultsError] = useState<string | null>(null);
   const [waitingLiveCount, setWaitingLiveCount] = useState<number>(0);
   const [isLoadingResults, setIsLoadingResults] = useState(false);
   const [resultSearch, setResultSearch] = useState('');
@@ -205,14 +214,37 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
   const [isSavingGrades, setIsSavingGrades] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
 
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setAdminUser(user);
+    });
+    return unsub;
+  }, []);
+
+  const hasGoogleProvider = Boolean(
+    adminUser?.providerData?.some((p) => p.providerId === 'google.com')
+  );
+  const isVerifiedGoogleAdmin = Boolean(
+    adminUser &&
+      adminUser.email === ADMIN_EMAIL &&
+      adminUser.emailVerified === true &&
+      hasGoogleProvider
+  );
+
   const loadMocks = useCallback(async () => {
     setIsLoadingMocks(true);
+    setMocksError(null);
+    console.log('[Admin Mock Read] Mocklar ro‘yxati yuklanmoqda...');
     try {
       const list = await fetchAllMocksAdmin();
       setMocks(list);
       setSelectedResultsMockId((prev) => prev || list[0]?.id || '');
+      console.log(`[Admin Mock Read] ${list.length} ta mock yuklandi.`);
     } catch (error) {
-      handleFirestoreError(error, OperationType.LIST, 'mockTests');
+      const code = (error as { code?: string })?.code ?? '';
+      const msg = error instanceof Error ? error.message : String(error);
+      console.error('[Admin Mock Read] Mocklarni yuklashda xatolik:', code, msg, error);
+      setMocksError(`Mocklarni yuklashda xatolik (${code || 'xato'}): ${msg}`);
     } finally {
       setIsLoadingMocks(false);
     }
@@ -643,7 +675,7 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
         enabled: mockRaschEnabled,
       });
 
-      await setDoc(doc(db, 'mockTests', id), {
+      const basePayload = {
         title: mockTitle.trim(),
         subjectId: subj.id,
         subjectName: subj.name,
@@ -674,11 +706,23 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
         raschConfig: mergedRaschConfig,
         passages,
         questions: orderedQuestions,
-        createdAt: existingMock?.createdAtMs
-          ? Timestamp.fromMillis(existingMock.createdAtMs)
-          : serverTimestamp(),
         updatedAt: serverTimestamp(),
+      };
+
+      console.log(`[Admin Mock Save] Saqlanmoqda: mockTests/${id}`, {
+        isExisting: Boolean(existingMock?.createdAtMs),
+        questionsCount: orderedQuestions.length,
+        keysCount: Object.keys(keyMap).length,
       });
+
+      if (existingMock?.createdAtMs) {
+        await updateDoc(doc(db, 'mockTests', id), basePayload);
+      } else {
+        await setDoc(doc(db, 'mockTests', id), {
+          ...basePayload,
+          createdAt: serverTimestamp(),
+        });
+      }
 
       await setDoc(doc(db, 'mockKeys', id), {
         mockId: id,
@@ -691,7 +735,10 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
       await onRefreshPublicData();
       onNotify("Mock va javoblar kaliti muvaffaqiyatli saqlandi.");
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `mockTests/${id}`);
+      const code = (error as { code?: string })?.code ?? '';
+      const msg = error instanceof Error ? error.message : String(error);
+      console.error(`[Admin Mock Save] Xatolik (mockTests/${id}):`, code, msg, error);
+      onNotify(`Mockni saqlashda xatolik (${code || 'xato'}): ${msg}`);
     } finally {
       setIsSavingMock(false);
     }
@@ -779,9 +826,33 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
 
   useEffect(() => {
     if (subview !== 'results' || !selectedResultsMockId) return;
+
+    console.log('[Admin Auth Check]', {
+      uid: adminUser?.uid ?? null,
+      email: adminUser?.email ?? null,
+      emailVerified: adminUser?.emailVerified ?? false,
+      hasGoogleProvider,
+      isVerifiedGoogleAdmin,
+    });
+
+    if (!isVerifiedGoogleAdmin) {
+      setIsLoadingResults(false);
+      setResultsList([]);
+      setResultsKeyMap({});
+      setKeysLoaded(false);
+      setResultsError(
+        "Admin Google hisobi bilan kirmagan yoki email_verified=true tasdiqlanmagan. Natijalarni o'qish uchun admin Google akkauntiga kiring."
+      );
+      return;
+    }
+
     setIsLoadingResults(true);
+    setResultsError(null);
+    setKeyLoadError(null);
+    setKeysLoaded(false);
     let active = true;
 
+    console.log(`[Admin Kalit O'qish] Kalit yuklanmoqda: mockKeys/${selectedResultsMockId}`);
     void fetchMockKeyAdmin(selectedResultsMockId)
       .then(async (k) => {
         if (!active) return;
@@ -791,35 +862,122 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
             selectedResultsMockId === ONA_TILI_6_VARIANT_MOCK_ID)
         ) {
           const builtin = await fetchAdminBuiltinKeys(selectedResultsMockId);
-          if (active) setResultsKeyMap(builtin ?? {});
+          if (active) {
+            const resolved = builtin ?? {};
+            setResultsKeyMap(resolved);
+            setKeysLoaded(true);
+            console.log(
+              `[Admin Kalit O'qish] Builtin kalit yuklandi (${Object.keys(resolved).length} ta savol).`
+            );
+          }
         } else {
           setResultsKeyMap(k.keys);
+          setKeysLoaded(true);
+          console.log(
+            `[Admin Kalit O'qish] mockKeys/${selectedResultsMockId} yuklandi (${Object.keys(k.keys).length} ta savol).`
+          );
         }
       })
-      .catch(() => {
-        if (active) setResultsKeyMap({});
+      .catch((error) => {
+        if (!active) return;
+        const code = (error as { code?: string })?.code ?? '';
+        const msg = error instanceof Error ? error.message : String(error);
+        console.error(
+          `[Admin Kalit O'qish] Xatolik (mockKeys/${selectedResultsMockId}):`,
+          code,
+          msg,
+          error
+        );
+        setResultsKeyMap({});
+        setKeysLoaded(true);
+        setKeyLoadError(`Kalitni o'qishda xatolik (${code || 'xato'}): ${msg}`);
       });
 
+    console.log(
+      `[Admin Natijalar O'qish] Listener ulanmoqda: mockResults (mockId=${selectedResultsMockId})`
+    );
     const qRes = query(collection(db, 'mockResults'), where('mockId', '==', selectedResultsMockId));
-    const unsubRes = onSnapshot(qRes, (snap) => {
-      const list = snap.docs.map((d) =>
-        mapMockResultDoc(d.id, d.data() as Record<string, unknown>)
-      );
-      setResultsList(list);
-      setIsLoadingResults(false);
-    });
+    const unsubRes = onSnapshot(
+      qRes,
+      (snap) => {
+        const list = snap.docs.map((d) =>
+          mapMockResultDoc(d.id, d.data() as Record<string, unknown>)
+        );
+        console.log(
+          `[Admin Natijalar O'qish] ${list.length} ta hujjat o'qildi (mockId=${selectedResultsMockId}):`,
+          list.map((x) => `${x.id}:${x.status}`)
+        );
+        setResultsList(list);
+        setResultsError(null);
+        setIsLoadingResults(false);
+      },
+      (error) => {
+        const code = (error as { code?: string })?.code ?? '';
+        const msg = error instanceof Error ? error.message : String(error);
+        console.error(
+          `[Admin Natijalar O'qish] Xatolik (mockId=${selectedResultsMockId}):`,
+          code,
+          msg,
+          error
+        );
+        setResultsError(
+          `mockResults o'qishda xatolik (${code || 'xato'}): ${msg}. Admin Google akkaunti (email_verified: true) bilan kirganingizni va Firestore qoidalarini tekshiring.`
+        );
+        setIsLoadingResults(false);
+      }
+    );
 
     const qWait = query(collection(db, 'mockWaiting'), where('mockId', '==', selectedResultsMockId));
-    const unsubWait = onSnapshot(qWait, (snap) => {
-      setWaitingLiveCount(snap.size);
-    });
+    const unsubWait = onSnapshot(
+      qWait,
+      (snap) => {
+        setWaitingLiveCount(snap.size);
+      },
+      (error) => {
+        console.error('[Admin Kutayotganlar O\'qish] Xatolik:', error);
+      }
+    );
 
     return () => {
       active = false;
       unsubRes();
       unsubWait();
     };
-  }, [subview, selectedResultsMockId]);
+  }, [subview, selectedResultsMockId, adminUser, hasGoogleProvider, isVerifiedGoogleAdmin]);
+
+  const keyAudit = useMemo(() => {
+    if (!selectedResultsMock) {
+      return {
+        objectiveCount: 0,
+        matchedObjectiveCount: 0,
+        missingKeyWarning: null as string | null,
+      };
+    }
+    const objectiveQuestions = selectedResultsMock.questions.filter(
+      (q) => q.type === 'test' || q.type === 'matching'
+    );
+    const matchedObjectiveCount = objectiveQuestions.filter((q) => {
+      const opt = resultsKeyMap[q.id]?.correctOption;
+      return typeof opt === 'string' && opt.trim().length > 0;
+    }).length;
+    const totalKeysCount = Object.keys(resultsKeyMap).length;
+
+    let missingKeyWarning: string | null = null;
+    if (keysLoaded && !keyLoadError) {
+      if (totalKeysCount === 0 || (objectiveQuestions.length > 0 && matchedObjectiveCount === 0)) {
+        missingKeyWarning = `Kalit kiritilmagan! mockKeys/${selectedResultsMock.id} hujjatida javoblar kaliti topilmadi — test va moslashtirish savollari 0 ball deb hisoblanmoqda.`;
+      } else if (objectiveQuestions.length > matchedObjectiveCount) {
+        const missingCount = objectiveQuestions.length - matchedObjectiveCount;
+        missingKeyWarning = `Kalit to'liq emas: ${objectiveQuestions.length} ta test/moslashtirish savolidan ${missingCount} tasida to'g'ri javob harfi kiritilmagan.`;
+      }
+    }
+
+    return {
+      objectiveCount: objectiveQuestions.length,
+      matchedObjectiveCount,
+      missingKeyWarning,
+    };
+  }, [keyLoadError, keysLoaded, resultsKeyMap, selectedResultsMock]);
 
   // Compute graded view + ranks for every result
   const gradedResults = useMemo(() => {
@@ -846,6 +1004,14 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
       };
     });
 
+    if (computed.length > 0) {
+      console.log(`[Admin Ball Hisoblash] mockId=${selectedResultsMock.id}`, {
+        participantRows: computed.length,
+        objectiveKeysFound: `${keyAudit.matchedObjectiveCount}/${keyAudit.objectiveCount}`,
+        missingKeyWarning: keyAudit.missingKeyWarning,
+      });
+    }
+
     // Rank submitted participants by Rasch score (when Rasch enabled) or totalScore DESC, then duration ASC
     const raschEnabled = selectedResultsMock.raschConfig?.enabled ?? true;
     const submittedSorted = computed
@@ -867,7 +1033,7 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
       ...item,
       rank: rankMap.get(item.id) ?? null,
     }));
-  }, [resultsKeyMap, resultsList, selectedResultsMock]);
+  }, [keyAudit.matchedObjectiveCount, keyAudit.missingKeyWarning, keyAudit.objectiveCount, resultsKeyMap, resultsList, selectedResultsMock]);
 
   const liveStats = useMemo(() => {
     let solving = 0;
@@ -969,26 +1135,53 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
 
   const handlePublishResults = async () => {
     if (!selectedResultsMock) return;
-    const submittedCount = gradedResults.filter((r) => r.status !== 'jarayonda').length;
-    if (submittedCount === 0) {
-      onNotify("E'lon qilish uchun kamida 1 ta topshirilgan natija bo'lishi kerak.");
+    if (!isVerifiedGoogleAdmin) {
+      const msg = "E'lon qilish uchun Google admin hisobi (email_verified=true) bilan kirish shart.";
+      setResultsError(msg);
+      onNotify(msg);
+      return;
+    }
+    if (keyAudit.objectiveCount > 0 && keyAudit.matchedObjectiveCount === 0) {
+      const msg = "Kalit kiritilmagan! Avval muharrirda javoblar kalitini kiriting va saqlang.";
+      onNotify(msg);
       return;
     }
 
+    const submittedCount = gradedResults.filter((r) => r.status !== 'jarayonda').length;
+    const savedInProgressCount = gradedResults.filter(
+      (r) => r.status === 'jarayonda' && Object.keys(r.answers ?? {}).length > 0
+    ).length;
+
+    if (submittedCount === 0 && savedInProgressCount === 0) {
+      onNotify("E'lon qilish uchun kamida 1 ta topshirilgan yoki javob saqlangan natija bo'lishi kerak.");
+      return;
+    }
+
+    console.log('[Admin Publish] E‘lon qilish boshlandi:', {
+      mockId: selectedResultsMock.id,
+      submittedCount,
+      savedInProgressCount,
+      raschConfig: selectedResultsMock.raschConfig,
+    });
+
     setIsPublishing(true);
+    setResultsError(null);
     try {
       const res = await requestServerRaschCalibrate({
         mockId: selectedResultsMock.id,
         raschConfig: selectedResultsMock.raschConfig,
         publishResults: true,
       });
+      console.log('[Admin Publish] Natijalar e‘lon qilindi:', res);
       await loadMocks();
       await onRefreshPublicData();
       onNotify(
-        `Natijalar Rasch 1PL modeli bilan hisoblandi va e'lon qilindi (${res.calibration.participantCount} nafar ishtirokchi)!`
+        `Natijalar hisoblandi va mockPublic ga yozildi (${res.publishedCount ?? res.calibration.participantCount} nafar ishtirokchi)!`
       );
     } catch (error) {
       const msg = error instanceof Error ? error.message : "E'lon qilishda xatolik.";
+      console.error('[Admin Publish] Xatolik:', msg, error);
+      setResultsError(msg);
       onNotify(msg);
     } finally {
       setIsPublishing(false);
@@ -1167,6 +1360,14 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
               <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
                 Mavjud mocklar
               </h2>
+              {mocksError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 text-xs text-red-800 dark:text-red-200 font-medium"
+                >
+                  {mocksError}
+                </div>
+              )}
               {isLoadingMocks ? (
                 <p className="text-sm text-slate-500">Yuklanmoqda...</p>
               ) : mocks.length === 0 ? (
@@ -1946,6 +2147,52 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
               </div>
             )}
           </div>
+
+          {/* Auth / Read / Missing Key Diagnostics */}
+          {resultsError && (
+            <div
+              role="alert"
+              className="p-4 rounded-xl bg-red-50 dark:bg-red-950/60 border border-red-300 dark:border-red-800 flex items-start gap-3 text-red-900 dark:text-red-200"
+            >
+              <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+              <div className="text-sm space-y-1">
+                <p className="font-bold">Natijalarni o&apos;qish / saqlashda xatolik</p>
+                <p>{resultsError}</p>
+              </div>
+            </div>
+          )}
+
+          {keyLoadError && (
+            <div
+              role="alert"
+              className="p-4 rounded-xl bg-red-50 dark:bg-red-950/60 border border-red-300 dark:border-red-800 flex items-start gap-3 text-red-900 dark:text-red-200"
+            >
+              <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+              <p className="text-sm font-semibold">{keyLoadError}</p>
+            </div>
+          )}
+
+          {keyAudit.missingKeyWarning && selectedResultsMock && (
+            <div
+              role="alert"
+              className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-950 dark:text-amber-200"
+            >
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <div className="text-sm">
+                  <p className="font-bold">Kalit kiritilmagan</p>
+                  <p>{keyAudit.missingKeyWarning}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleLoadMockIntoEditor(selectedResultsMock)}
+                className="min-h-[40px] px-4 rounded-lg bg-amber-800 hover:bg-amber-900 text-white text-xs font-semibold shrink-0 cursor-pointer"
+              >
+                Kalit kiritish (Muharrir)
+              </button>
+            </div>
+          )}
 
           {/* Real-time Counters */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">

@@ -150,6 +150,7 @@ export async function restQueryByField(
   });
   if (!res.ok) {
     const txt = await res.text();
+    console.error(`[Firestore REST Query Error] ${collectionId} (${fieldPath}=${value}):`, res.status, txt);
     throw new Error(`Firestore runQuery failed (${res.status}): ${txt}`);
   }
   const rows = (await res.json()) as Array<{ document?: FirestoreRestDoc }>;
@@ -205,6 +206,10 @@ export async function restBatchCommit(
     });
     if (!res.ok) {
       const txt = await res.text();
+      console.error(
+        `[Firestore REST Commit Error] chunk=${i / chunkSize + 1}, writes=${chunk.length}, status=${res.status}:`,
+        txt
+      );
       throw new Error(`Firestore commit failed (${res.status}): ${txt}`);
     }
   }

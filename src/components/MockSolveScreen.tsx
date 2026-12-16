@@ -15,9 +15,11 @@ import {
 import { CRITICAL_TIME_SECONDS } from '../data/questions';
 import { db, type CandidateRegistration } from '../firebase';
 import {
+  commitMockResultFinalRest,
   getMockResultDocId,
   mapMockTestDoc,
   requestServerMockScore,
+  sanitizeAnswersMap,
   sendKeepaliveMockCommit,
   type ServerMockScoreResponse,
 } from '../mockFirebase';
@@ -98,12 +100,17 @@ export const MockSolveScreen: React.FC<MockSolveScreenProps> = ({
   const [navigatorOpen, setNavigatorOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [failedFinalStatus, setFailedFinalStatus] = useState<'topshirildi' | 'vaqt tugadi' | null>(
+    null
+  );
 
   const perfStartRef = useRef<number>(performance.now());
   const answersRef = useRef<Record<string, MockAnswerValue>>(initialAnswers);
   const warningsRef = useRef<string[]>(initialWarnings);
   const exitCountRef = useRef<number>(initialExitCount);
   const terminatedRef = useRef(false);
+  const isFinalizingRef = useRef(false);
   const dirtyRef = useRef(false);
   const lastPrintWarnRef = useRef(0);
   const lastExitRef = useRef(0);
@@ -114,25 +121,39 @@ export const MockSolveScreen: React.FC<MockSolveScreenProps> = ({
       nextWarnings: string[]
     ): Promise<boolean> => {
       if (terminatedRef.current) return true;
+      const cleanAnswers = sanitizeAnswersMap(nextAnswers);
+      const cleanWarnings = nextWarnings.slice(0, 50);
+
       saveMockDraft({
         mockId: mock.id,
         telegram: candidate.telegram,
-        answers: nextAnswers,
-        warnings: nextWarnings,
+        answers: cleanAnswers,
+        warnings: cleanWarnings,
         exitCount: exitCountRef.current,
         updatedAtMs: Date.now(),
       });
+
+      console.log(`[Mock Save] Javoblar saqlanmoqda: mockResults/${docId}`, {
+        answeredCount: Object.keys(cleanAnswers).length,
+      });
+
       try {
         await updateDoc(doc(db, 'mockResults', docId), {
-          answers: nextAnswers,
-          warnings: nextWarnings.slice(0, 50),
+          answers: cleanAnswers,
+          warnings: cleanWarnings,
         });
         dirtyRef.current = false;
         setSyncNotice(null);
+        console.log(`[Mock Save] Muvaffaqiyatli saqlandi: mockResults/${docId}`);
         return true;
-      } catch {
+      } catch (error) {
+        const code = (error as { code?: string })?.code ?? '';
+        const msg = error instanceof Error ? error.message : String(error);
+        console.error(`[Mock Save] Saqlash xatosi (mockResults/${docId}):`, code, msg, error);
         dirtyRef.current = true;
-        setSyncNotice("Internet uzildi — javoblar qurilmada saqlandi, qayta yuborilmoqda...");
+        setSyncNotice(
+          `Javoblarni serverga saqlashda xatolik (${code || 'tarmoq'}): ${msg}. Javoblar qurilmada saqlangan — qayta yuborilmoqda.`
+        );
         return false;
       }
     },
@@ -141,30 +162,84 @@ export const MockSolveScreen: React.FC<MockSolveScreenProps> = ({
 
   const finalizeMock = useCallback(
     async (status: 'topshirildi' | 'vaqt tugadi', keepaliveOnly = false) => {
-      if (terminatedRef.current) return;
-      terminatedRef.current = true;
+      if (terminatedRef.current || isFinalizingRef.current) return;
+      isFinalizingRef.current = true;
+      setSubmitError(null);
 
-      const finalAnswers = answersRef.current;
+      const finalAnswers = sanitizeAnswersMap(answersRef.current);
       const finalWarnings = warningsRef.current.slice(0, 50);
 
-      clearMockDraft(mock.id, candidate.telegram);
-
-      let serverSummary: ServerMockScoreResponse | null = null;
       if (keepaliveOnly) {
+        terminatedRef.current = true;
+        clearMockDraft(mock.id, candidate.telegram);
         sendKeepaliveMockCommit(docId, finalAnswers, finalWarnings, status);
-      } else {
+        onComplete(status, null);
+        return;
+      }
+
+      let saved = false;
+      let lastErrorMsg = '';
+
+      for (let attempt = 1; attempt <= 3 && !saved; attempt++) {
         try {
+          console.log(
+            `[Mock Save] Yakuniy saqlash (urinish #${attempt}/3): mockResults/${docId}`,
+            { status, answerCount: Object.keys(finalAnswers).length }
+          );
           await updateDoc(doc(db, 'mockResults', docId), {
             answers: finalAnswers,
             warnings: finalWarnings,
             status,
             finishedAt: serverTimestamp(),
           });
-        } catch {
-          sendKeepaliveMockCommit(docId, finalAnswers, finalWarnings, status);
+          saved = true;
+          console.log(`[Mock Save] Yakuniy saqlash muvaffaqiyatli: mockResults/${docId}`);
+        } catch (err) {
+          const code = (err as { code?: string })?.code ?? '';
+          const msg = err instanceof Error ? err.message : String(err);
+          lastErrorMsg = code ? `${code}: ${msg}` : msg;
+          console.error(
+            `[Mock Save] Yakuniy saqlash xatosi #${attempt} (mockResults/${docId}):`,
+            lastErrorMsg,
+            err
+          );
+          if (attempt < 3) {
+            await new Promise((res) => setTimeout(res, 650 * attempt));
+          }
         }
-        serverSummary = await requestServerMockScore(mock.id, finalAnswers);
       }
+
+      if (!saved) {
+        console.log(`[Mock Save] REST fallback orqali saqlashga urinish: mockResults/${docId}`);
+        const restResult = await commitMockResultFinalRest(
+          docId,
+          finalAnswers,
+          finalWarnings,
+          status
+        );
+        if (restResult.ok) {
+          saved = true;
+          console.log(`[Mock Save] REST fallback muvaffaqiyatli: mockResults/${docId}`);
+        } else {
+          lastErrorMsg = restResult.error || lastErrorMsg;
+        }
+      }
+
+      if (!saved) {
+        isFinalizingRef.current = false;
+        setIsSubmitting(false);
+        setFailedFinalStatus(status);
+        setSubmitError(
+          `Javoblar serverga saqlanmadi (${lastErrorMsg || "noma'lum xatolik"}). Javoblaringiz qurilmada xavfsiz saqlangan. Internetni tekshirib, "Qayta urinish" tugmasini bosing.`
+        );
+        return;
+      }
+
+      terminatedRef.current = true;
+      isFinalizingRef.current = false;
+      clearMockDraft(mock.id, candidate.telegram);
+
+      const serverSummary = await requestServerMockScore(mock.id, finalAnswers);
 
       setMockSubmissionLock({
         mockId: mock.id,
@@ -565,8 +640,43 @@ export const MockSolveScreen: React.FC<MockSolveScreenProps> = ({
       )}
 
       {syncNotice && (
-        <div className="bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-800 px-4 py-2 text-center text-xs sm:text-sm font-medium text-amber-900 dark:text-amber-200">
-          {syncNotice}
+        <div
+          role="alert"
+          className="bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-800 px-4 py-2.5 flex flex-wrap items-center justify-center gap-3 text-xs sm:text-sm font-medium text-amber-900 dark:text-amber-200"
+        >
+          <span>{syncNotice}</span>
+          <button
+            type="button"
+            onClick={() => void persistToFirestore(answersRef.current, warningsRef.current)}
+            className="px-3 py-1 rounded-lg bg-amber-800 hover:bg-amber-900 text-white text-xs font-semibold cursor-pointer"
+          >
+            Qayta urinish
+          </button>
+        </div>
+      )}
+
+      {submitError && (
+        <div className="max-w-4xl w-full mx-auto px-4 pt-4">
+          <div
+            role="alert"
+            className="p-4 rounded-xl bg-red-50 dark:bg-red-950/60 border border-red-300 dark:border-red-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-red-900 dark:text-red-200"
+          >
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+              <p className="text-sm font-semibold">{submitError}</p>
+            </div>
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => {
+                setIsSubmitting(true);
+                void finalizeMock(failedFinalStatus ?? 'topshirildi');
+              }}
+              className="min-h-[44px] px-4 rounded-lg bg-red-700 hover:bg-red-800 text-white text-sm font-semibold shrink-0 cursor-pointer"
+            >
+              {isSubmitting ? 'Saqlanmoqda...' : 'Qayta urinish (Saqlash)'}
+            </button>
+          </div>
         </div>
       )}
 
@@ -970,7 +1080,7 @@ export const MockSolveScreen: React.FC<MockSolveScreenProps> = ({
               <h2 className="text-xl font-bold">Mockni topshirish</h2>
             </div>
 
-            <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+              <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">
               {unansweredCount > 0 ? (
                 <>
                   Hali <strong className="text-red-600 dark:text-red-400">{unansweredCount} ta</strong>{' '}
@@ -981,11 +1091,23 @@ export const MockSolveScreen: React.FC<MockSolveScreenProps> = ({
               )}
             </p>
 
+            {submitError && (
+              <div
+                role="alert"
+                className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 text-sm text-red-800 dark:text-red-200 font-medium"
+              >
+                {submitError}
+              </div>
+            )}
+
             <div className="flex flex-col-reverse sm:flex-row gap-3">
               <button
                 type="button"
                 disabled={isSubmitting}
-                onClick={() => setConfirmSubmitOpen(false)}
+                onClick={() => {
+                  setSubmitError(null);
+                  setConfirmSubmitOpen(false);
+                }}
                 className="flex-1 min-h-[48px] px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-semibold cursor-pointer"
               >
                 Qaytib tekshirish
@@ -995,11 +1117,11 @@ export const MockSolveScreen: React.FC<MockSolveScreenProps> = ({
                 disabled={isSubmitting}
                 onClick={() => {
                   setIsSubmitting(true);
-                  void finalizeMock('topshirildi');
+                  void finalizeMock(failedFinalStatus ?? 'topshirildi');
                 }}
                 className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#0F5257] hover:bg-[#0A3D41] text-white font-semibold cursor-pointer"
               >
-                {isSubmitting ? 'Yuborilmoqda...' : 'Ha, topshirish'}
+                {isSubmitting ? 'Yuborilmoqda...' : submitError ? 'Qayta urinish' : 'Ha, topshirish'}
               </button>
             </div>
           </div>

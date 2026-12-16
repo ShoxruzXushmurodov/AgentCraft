@@ -270,8 +270,13 @@ async function startServer(): Promise<void> {
           return;
         }
 
+        const requestedPublish = Boolean(body.publishResults);
+        console.log(
+          `[Server Rasch] Boshlandi: mockId=${mockId}, publishResults=${requestedPublish}, admin=${req.adminUser?.email ?? 'unknown'}`
+        );
+
         // 1. Load Mock Definition
-        let mockDoc = await restGetDoc('mockTests', mockId, adminToken);
+        const mockDoc = await restGetDoc('mockTests', mockId, adminToken);
         const writes: RestCommitWrite[] = [];
 
         let mock: MockTest;
@@ -291,43 +296,58 @@ async function startServer(): Promise<void> {
         );
         const shouldPublish = Boolean(body.publishResults || mock.resultsPublished);
 
-        // Persist updated mockTests doc (especially if built-in mock wasn't persisted yet or config changed)
-        writes.push({
-          collection: 'mockTests',
-          docId: mock.id,
-          fields: {
-            title: mock.title,
-            subjectId: mock.subjectId,
-            subjectName: mock.subjectName,
-            mode: mock.mode,
-            status: mock.status,
-            durationMinutes: Math.round(mock.durationMinutes),
-            minAge: mock.minAge ?? null,
-            maxAge: mock.maxAge ?? null,
-            startsAt: toTimestampDate(mock.startsAtMs),
-            ...(mock.entryEndsAtMs ? { entryEndsAt: toTimestampDate(mock.entryEndsAtMs) } : {}),
-            ...(mock.closesAtMs ? { closesAt: toTimestampDate(mock.closesAtMs) } : {}),
-            ...(mock.resultsReleaseAtMs
-              ? { resultsReleaseAt: toTimestampDate(mock.resultsReleaseAtMs) }
-              : {}),
-            liveStartedAt: toTimestampDate(mock.liveStartedAtMs),
-            resultsPublished: shouldPublish,
-            raschConfig: effectiveConfig,
-            passages: mock.passages,
-            questions: mock.questions,
-            createdAt: toTimestampDate(mock.createdAtMs) ?? new Date(),
-          },
-          serverTimestampFields: mockDoc ? ['updatedAt'] : ['createdAt', 'updatedAt'],
-        });
+        // Persist updated mockTests doc without touching createdAt on existing Firestore docs
+        if (mockDoc) {
+          writes.push({
+            collection: 'mockTests',
+            docId: mock.id,
+            fields: {
+              resultsPublished: shouldPublish,
+              raschConfig: effectiveConfig,
+            },
+            updateMaskPaths: ['resultsPublished', 'raschConfig'],
+            serverTimestampFields: ['updatedAt'],
+          });
+        } else {
+          writes.push({
+            collection: 'mockTests',
+            docId: mock.id,
+            fields: {
+              title: mock.title,
+              subjectId: mock.subjectId,
+              subjectName: mock.subjectName,
+              mode: mock.mode,
+              status: mock.status,
+              durationMinutes: Math.round(mock.durationMinutes),
+              minAge: mock.minAge ?? null,
+              maxAge: mock.maxAge ?? null,
+              startsAt: toTimestampDate(mock.startsAtMs),
+              ...(mock.entryEndsAtMs ? { entryEndsAt: toTimestampDate(mock.entryEndsAtMs) } : {}),
+              ...(mock.closesAtMs ? { closesAt: toTimestampDate(mock.closesAtMs) } : {}),
+              ...(mock.resultsReleaseAtMs
+                ? { resultsReleaseAt: toTimestampDate(mock.resultsReleaseAtMs) }
+                : {}),
+              liveStartedAt: toTimestampDate(mock.liveStartedAtMs),
+              resultsPublished: shouldPublish,
+              raschConfig: effectiveConfig,
+              passages: mock.passages,
+              questions: mock.questions,
+            },
+            serverTimestampFields: ['createdAt', 'updatedAt'],
+          });
+        }
 
         // 2. Load Answer Keys (prefer Firestore admin key doc; fall back to built-in server key & seed it)
+        console.log(`[Server Rasch] Kalit o'qilmoqda: mockKeys/${mockId}`);
         const keyDoc = await restGetDoc('mockKeys', mockId, adminToken);
+        let keySource = 'mockKeys';
         let keyMap: Record<string, MockKeyEntry> =
           keyDoc && keyDoc.data.keys && typeof keyDoc.data.keys === 'object'
             ? (keyDoc.data.keys as Record<string, MockKeyEntry>)
             : {};
 
         if (Object.keys(keyMap).length === 0 && BUILTIN_MOCK_KEYS[mockId]) {
+          keySource = 'builtin';
           keyMap = BUILTIN_MOCK_KEYS[mockId];
           writes.push({
             collection: 'mockKeys',
@@ -340,10 +360,37 @@ async function startServer(): Promise<void> {
           });
         }
 
-        // 3. Load all mockResults for this mockId
-        const rawResults = await restQueryByField('mockResults', 'mockId', mockId, adminToken);
+        const hasObjectiveQuestions = mock.questions.some(
+          (q) => q.type === 'test' || q.type === 'matching'
+        );
+        const keyedObjectiveCount = mock.questions.filter(
+          (q) =>
+            (q.type === 'test' || q.type === 'matching') &&
+            Boolean(keyMap[q.id]?.correctOption?.trim())
+        ).length;
 
-        // Deduplicate by normalized telegram handle and keep only submitted/finished entries for calibration
+        console.log(
+          `[Server Rasch] Kalitlar holati: manba=${keySource}, jamiKalit=${Object.keys(keyMap).length}, testMoslashtirishKaliti=${keyedObjectiveCount}`
+        );
+
+        if (hasObjectiveQuestions && (Object.keys(keyMap).length === 0 || keyedObjectiveCount === 0)) {
+          console.warn(`[Server Rasch] Kalit kiritilmagan: mockKeys/${mockId}`);
+          res.status(400).json({
+            error:
+              "Kalit kiritilmagan! Avval Mocklar va muharrir bo'limidan test/moslashtirish javoblar kalitini kiriting va saqlang.",
+          });
+          return;
+        }
+
+        // 3. Load all mockResults for this mockId
+        console.log(`[Server Rasch] mockResults o'qilmoqda: mockId=${mockId}`);
+        const rawResults = await restQueryByField('mockResults', 'mockId', mockId, adminToken);
+        console.log(`[Server Rasch] mockResults o'qildi: ${rawResults.length} ta hujjat`);
+
+        const isMockClosedNow =
+          mock.status === 'closed' || (mock.closesAtMs !== null && mock.closesAtMs !== undefined && Date.now() >= mock.closesAtMs);
+
+        // Deduplicate by normalized telegram handle and keep submitted/finished entries (plus closed jarayonda with saved answers)
         const dedupedSubmitted = new Map<
           string,
           {
@@ -353,18 +400,35 @@ async function startServer(): Promise<void> {
             existingGrades?: Record<string, MockQuestionGrade>;
             durationMs: number;
             telegram: string;
+            autoCloseNeeded: boolean;
           }
         >();
 
+        let skippedInProgress = 0;
         for (const r of rawResults) {
           const status = String(r.data.status ?? 'jarayonda');
-          if (status === 'jarayonda') continue;
+          const answersObj =
+            r.data.answers && typeof r.data.answers === 'object' && !Array.isArray(r.data.answers)
+              ? (r.data.answers as Record<string, MockAnswerValue>)
+              : {};
+          const hasSavedAnswers = Object.keys(answersObj).length > 0;
+
+          if (status === 'jarayonda' && !(isMockClosedNow && hasSavedAnswers)) {
+            skippedInProgress += 1;
+            continue;
+          }
+
           const telegram = String(r.data.telegram ?? '');
           const normHandle = telegram.trim().replace(/^@/, '').toLowerCase();
           if (!normHandle) continue;
 
           const startedMs = typeof r.data.startedAt === 'number' ? r.data.startedAt : 0;
-          const finishedMs = typeof r.data.finishedAt === 'number' ? r.data.finishedAt : startedMs;
+          const finishedMs =
+            typeof r.data.finishedAt === 'number'
+              ? r.data.finishedAt
+              : mock.closesAtMs && status === 'jarayonda'
+                ? mock.closesAtMs
+                : startedMs;
           const durationMs = Math.max(0, finishedMs - startedMs);
 
           // Keep earliest canonical submission for that user
@@ -372,16 +436,28 @@ async function startServer(): Promise<void> {
             dedupedSubmitted.set(normHandle, {
               docId: r.id,
               data: r.data,
-              answers: (r.data.answers as Record<string, MockAnswerValue>) ?? {},
+              answers: answersObj,
               existingGrades:
                 (r.data.questionGrades as Record<string, MockQuestionGrade>) ?? undefined,
               durationMs,
               telegram,
+              autoCloseNeeded: status === 'jarayonda',
             });
           }
         }
 
         const cohortEntries = Array.from(dedupedSubmitted.values());
+        console.log(
+          `[Server Rasch] Baholash tarkibi: jami=${cohortEntries.length}, o'tkazib yuborilgan(jarayonda)=${skippedInProgress}`
+        );
+
+        if (shouldPublish && cohortEntries.length === 0) {
+          res.status(400).json({
+            error: "E'lon qilish uchun topshirilgan natijalar topilmadi.",
+          });
+          return;
+        }
+
         const raschItems = buildRaschItems(mock.questions);
         const gradingsByDocId = new Map<string, ReturnType<typeof gradeMockSubmission>>();
         const personInputs: RaschPersonInput[] = [];
@@ -431,6 +507,7 @@ async function startServer(): Promise<void> {
           docId: string;
           telegram: string;
           durationMs: number;
+          autoCloseNeeded: boolean;
           grading: ReturnType<typeof gradeMockSubmission>;
           personInput: RaschPersonInput;
           raschScore: number;
@@ -453,6 +530,7 @@ async function startServer(): Promise<void> {
               docId: entry.docId,
               telegram: entry.telegram,
               durationMs: entry.durationMs,
+              autoCloseNeeded: entry.autoCloseNeeded,
               grading,
               personInput: pInput,
               raschScore: est.raschScore,
@@ -474,6 +552,7 @@ async function startServer(): Promise<void> {
             docId: entry.docId,
             telegram: entry.telegram,
             durationMs: entry.durationMs,
+            autoCloseNeeded: entry.autoCloseNeeded,
             grading,
             personInput: pInput,
             raschScore: pct,
@@ -498,7 +577,7 @@ async function startServer(): Promise<void> {
         });
 
         const totalParticipants = ranked.length;
-        const resultFieldsMask = [
+        const baseResultFieldsMask = [
           'testScore',
           'writtenScore',
           'totalScore',
@@ -518,36 +597,50 @@ async function startServer(): Promise<void> {
           'personFitOutfit',
         ];
 
+        const publishedDocIds: string[] = [];
+
         ranked.forEach((item, idx) => {
           const rank = idx + 1;
+          const resultFields: Record<string, unknown> = {
+            testScore: item.grading.testScore,
+            writtenScore: item.grading.writtenScore,
+            totalScore: item.grading.totalScore,
+            questionGrades: item.grading.questionGrades,
+            needsManualReview: item.grading.needsManualReview,
+            rawScore: item.grading.totalScore,
+            maxRawScore: item.grading.maxRawScore,
+            correctCount: item.personInput.correctCount,
+            incorrectCount: item.personInput.incorrectCount,
+            totalGradedQuestions:
+              item.personInput.correctCount + item.personInput.incorrectCount,
+            theta: item.theta,
+            thetaSe: item.thetaSe,
+            raschScore: item.raschScore,
+            grade: item.grade,
+            isProvisional: item.isProvisional,
+            personFitInfit: item.infit,
+            personFitOutfit: item.outfit,
+          };
+          const maskPaths = [...baseResultFieldsMask];
+          const serverTsFields: string[] = [];
+
+          if (item.autoCloseNeeded) {
+            resultFields.status = 'vaqt tugadi';
+            maskPaths.push('status');
+            serverTsFields.push('finishedAt');
+          }
+
           writes.push({
             collection: 'mockResults',
             docId: item.docId,
-            fields: {
-              testScore: item.grading.testScore,
-              writtenScore: item.grading.writtenScore,
-              totalScore: item.grading.totalScore,
-              questionGrades: item.grading.questionGrades,
-              needsManualReview: item.grading.needsManualReview,
-              rawScore: item.grading.totalScore,
-              maxRawScore: item.grading.maxRawScore,
-              correctCount: item.personInput.correctCount,
-              incorrectCount: item.personInput.incorrectCount,
-              totalGradedQuestions:
-                item.personInput.correctCount + item.personInput.incorrectCount,
-              theta: item.theta,
-              thetaSe: item.thetaSe,
-              raschScore: item.raschScore,
-              grade: item.grade,
-              isProvisional: item.isProvisional,
-              personFitInfit: item.infit,
-              personFitOutfit: item.outfit,
-            },
-            updateMaskPaths: resultFieldsMask,
+            fields: resultFields,
+            updateMaskPaths: maskPaths,
+            ...(serverTsFields.length > 0 ? { serverTimestampFields: serverTsFields } : {}),
           });
 
           if (shouldPublish) {
             const pubId = getMockResultDocId(mockId, item.telegram);
+            publishedDocIds.push(pubId);
             writes.push({
               collection: 'mockPublic',
               docId: pubId,
@@ -581,12 +674,20 @@ async function startServer(): Promise<void> {
           }
         });
 
+        console.log(
+          `[Server Rasch] Batch commit yuborilmoqda: jamiYozuv=${writes.length}, mockPublic=${publishedDocIds.length}`
+        );
         await restBatchCommit(writes, adminToken);
+        console.log(
+          `[Server Rasch] Muvaffaqiyatli saqlandi! mockId=${mockId}, published=${shouldPublish}, mockPublic=${publishedDocIds.length}`
+        );
 
         res.json({
           ok: true,
           mockId,
           published: shouldPublish,
+          publishedCount: publishedDocIds.length,
+          publishedDocIds,
           calibration: {
             ...calibrationDocPayload,
             calibratedAtMs: Date.now(),
@@ -594,7 +695,7 @@ async function startServer(): Promise<void> {
           participantEstimates: calibration.personEstimates,
         });
       } catch (err) {
-        console.error('Server /api/rasch/calibrate error:', err);
+        console.error('[Server Rasch] Xatolik:', err);
         const msg = err instanceof Error ? err.message : "Kalibratsiyada xatolik yuz berdi.";
         res.status(500).json({ error: msg });
       }

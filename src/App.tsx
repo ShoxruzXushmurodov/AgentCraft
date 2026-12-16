@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, setDoc, type Timestamp } from 'firebase/firestore';
 import { CheckCircle2, Clock } from 'lucide-react';
 import {
+  ANONYMOUS_AUTH_DISABLED_ERROR,
   ensureAnonymousAuth,
   fetchMyMockResults,
   fetchMyTestResults,
@@ -65,12 +66,13 @@ import {
 } from './mockFirebase';
 import {
   DEFAULT_MOCK_SUBJECT,
+  type MockAnswerValue,
   type MockResultDoc,
   type MockSubject,
   type MockTest,
 } from './types/mock';
 import { formatTashkentTime, getMockScheduleInfo } from './utils/mockSchedule';
-import { getMockSubmissionLock, setMockSubmissionLock } from './utils/mockStorage';
+import { getMockDraft, getMockSubmissionLock, setMockSubmissionLock } from './utils/mockStorage';
 import {
   getAllTestLocks,
   getStoredTheme,
@@ -133,6 +135,9 @@ export default function App() {
   const [isRegisteringMock, setIsRegisteringMock] = useState(false);
   const [isStartingMock, setIsStartingMock] = useState(false);
   const [mockRemainingSeconds, setMockRemainingSeconds] = useState<number>(3600);
+  const [mockInitialAnswers, setMockInitialAnswers] = useState<Record<string, MockAnswerValue>>({});
+  const [mockInitialWarnings, setMockInitialWarnings] = useState<string[]>([]);
+  const [mockInitialExitCount, setMockInitialExitCount] = useState<number>(0);
   const [mockCompleteStatus, setMockCompleteStatus] = useState<'topshirildi' | 'vaqt tugadi'>(
     'topshirildi'
   );
@@ -547,14 +552,87 @@ export default function App() {
       }
 
       const docId = getMockResultDocId(targetMock.id, cand.telegram);
+      console.log(`[Mock Save] Boshlash tekshiruvi: mockResults/${docId}`, {
+        mockId: targetMock.id,
+        telegram: cand.telegram,
+      });
+
       try {
         const uid = await ensureAnonymousAuth();
-        await setDoc(doc(db, 'mockResults', docId), {
+        console.log(`[Mock Save] Anonim UID tasdiqlandi: ${uid}`);
+
+        const docRef = doc(db, 'mockResults', docId);
+        const existingSnap = await getDoc(docRef);
+
+        if (existingSnap.exists()) {
+          const existingData = existingSnap.data() as Record<string, unknown>;
+          const existingStatus = typeof existingData.status === 'string' ? existingData.status : '';
+          const existingUid = typeof existingData.uid === 'string' ? existingData.uid : '';
+
+          if (existingStatus === 'jarayonda' && existingUid === uid) {
+            const startedTs = existingData.startedAt as Timestamp | undefined;
+            const startedMs = startedTs?.toMillis?.() ?? Date.now();
+            const nowMs = serverNowMs ?? (await fetchServerClockMs());
+            let resumedRemaining = Math.max(
+              0,
+              targetMock.durationMinutes * 60 - Math.floor((nowMs - startedMs) / 1000)
+            );
+            if (targetMock.mode === 'jonli' && targetMock.closesAtMs) {
+              resumedRemaining = Math.min(
+                resumedRemaining,
+                Math.max(0, Math.floor((targetMock.closesAtMs - nowMs) / 1000))
+              );
+            }
+            if (resumedRemaining <= 0) {
+              setMockError("Ushbu mock uchun ajratilgan vaqt allaqachon tugagan.");
+              setMode('mock_rules');
+              setIsStartingMock(false);
+              return;
+            }
+
+            const remoteAnswers =
+              existingData.answers && typeof existingData.answers === 'object'
+                ? (existingData.answers as Record<string, MockAnswerValue>)
+                : {};
+            const localDraft = getMockDraft(targetMock.id, cand.telegram);
+            const mergedAnswers = {
+              ...remoteAnswers,
+              ...(localDraft?.answers ?? {}),
+            };
+            const existingWarnings = Array.isArray(existingData.warnings)
+              ? existingData.warnings.filter((w): w is string => typeof w === 'string')
+              : [];
+
+            console.log(`[Mock Save] Faol 'jarayonda' sessiya tiklandi: mockResults/${docId}`, {
+              resumedRemaining,
+              answerCount: Object.keys(mergedAnswers).length,
+            });
+
+            setMockInitialAnswers(mergedAnswers);
+            setMockInitialWarnings(existingWarnings);
+            setMockInitialExitCount(localDraft?.exitCount ?? 0);
+            setSelectedMock(targetMock);
+            setMockRemainingSeconds(resumedRemaining);
+            setMode('mock_solving');
+            return;
+          }
+
+          console.warn(`[Mock Save] Hujjat allaqachon mavjud: status=${existingStatus}`);
+          setMockError(
+            existingStatus === 'jarayonda'
+              ? "Ushbu Telegram username bilan bu mock boshqa qurilmadan boshlangan. Har bir ishtirokchi faqat bir marta qatnasha oladi."
+              : "Ushbu Telegram username bilan bu mock allaqachon topshirilgan. Har bir ishtirokchi faqat bir marta qatnasha oladi."
+          );
+          setMode('mock_rules');
+          return;
+        }
+
+        const payload = {
           uid,
           mockId: targetMock.id,
           mockTitle: targetMock.title,
           name: cand.name,
-          age: cand.age,
+          age: Math.round(Number(cand.age) || 18),
           telegram: cand.telegram,
           region: cand.region,
           district: cand.district,
@@ -563,25 +641,51 @@ export default function App() {
           startedAt: serverTimestamp(),
           finishedAt: null,
           warnings: [],
-        });
+        };
 
+        let created = false;
+        let lastWriteErr: unknown = null;
+        for (let attempt = 1; attempt <= 2 && !created; attempt++) {
+          try {
+            console.log(`[Mock Save] Yaratish urinishi #${attempt}: mockResults/${docId}`);
+            await setDoc(docRef, payload);
+            created = true;
+            console.log(`[Mock Save] Hujjat muvaffaqiyatli yaratildi: mockResults/${docId}`);
+          } catch (err) {
+            lastWriteErr = err;
+            const errCode = (err as { code?: string })?.code ?? '';
+            if (errCode === 'permission-denied') break;
+            if (attempt < 2) {
+              await new Promise((res) => setTimeout(res, 600));
+            }
+          }
+        }
+        if (!created) throw lastWriteErr;
+
+        setMockInitialAnswers({});
+        setMockInitialWarnings([]);
+        setMockInitialExitCount(0);
         setSelectedMock(targetMock);
         setMockRemainingSeconds(remainingSec);
         setMode('mock_solving');
       } catch (error) {
         const code = (error as { code?: string })?.code ?? '';
-        const msg = error instanceof Error ? error.message : '';
-        if (
+        const msg = error instanceof Error ? error.message : String(error);
+        console.error(`[Mock Save] Boshlash xatosi (mockResults/${docId}):`, code, msg, error);
+
+        if (msg === ANONYMOUS_AUTH_DISABLED_ERROR) {
+          setMockError(ANONYMOUS_AUTH_DISABLED_ERROR);
+        } else if (
           code === 'permission-denied' ||
           msg.includes('PERMISSION_DENIED') ||
           msg.includes('insufficient permissions')
         ) {
           setMockError(
-            "Ushbu Telegram username bilan bu mock allaqachon boshlangan yoki topshirilgan. Har bir ishtirokchi faqat bir marta qatnasha oladi."
+            "Saqlashga ruxsat berilmadi (permission-denied). Ushbu Telegram username bilan mock allaqachon boshlangan yoki ma'lumotlar qoidalarga mos emas."
           );
         } else {
           setMockError(
-            "Mockni boshlashda tarmoq xatoligi yuz berdi. Internet aloqasini tekshirib, qayta urinib ko'ring."
+            `Mockni boshlashda saqlash xatoligi yuz berdi (${code || 'tarmoq xatosi'}): ${msg}. Internet aloqasini tekshirib, qayta urinib ko'ring.`
           );
         }
         setMode('mock_rules');
@@ -669,9 +773,15 @@ export default function App() {
           mock={selectedMock}
           candidate={mockCandidate}
           initialRemainingSeconds={mockRemainingSeconds}
+          initialAnswers={mockInitialAnswers}
+          initialWarnings={mockInitialWarnings}
+          initialExitCount={mockInitialExitCount}
           onComplete={(status, serverSummary) => {
             setMockCompleteStatus(status);
             setMockCompleteSummary(serverSummary ?? null);
+            setMockInitialAnswers({});
+            setMockInitialWarnings([]);
+            setMockInitialExitCount(0);
             setMockCandidate(null);
             setMode('mock_complete');
             void refreshMyHistory(account?.uid ?? auth.currentUser?.uid);

@@ -82,6 +82,10 @@ export const MyResultsSection: React.FC<MyResultsSectionProps> = ({
       error: null,
     });
 
+    console.log(
+      `[MyResults MockPublic] Natija o'qilmoqda: mockId=${item.mockId}, telegram=${item.telegram}`
+    );
+
     try {
       const pub = await fetchMockPublicResult(item.mockId, item.telegram);
       if (pub) {
@@ -116,13 +120,15 @@ export const MyResultsSection: React.FC<MyResultsSectionProps> = ({
           serverScore?.message ||
           "Ushbu mock natijalari hali rasman e'lon qilinmagan.",
       });
-    } catch {
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      console.error('[MyResults MockPublic] O‘qish xatosi:', error);
       setSelectedMockDetail({
         doc: item,
         publicRes: null,
         serverRes: null,
         loading: false,
-        error: "Natijani yuklashda xatolik yuz berdi.",
+        error: `Natijani yuklashda xatolik yuz berdi: ${msg}`,
       });
     }
   };

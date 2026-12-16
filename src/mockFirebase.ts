@@ -48,6 +48,35 @@ export function getMockResultDocId(mockId: string, telegram: string): string {
   return `${mockId}_${handle}`;
 }
 
+export function sanitizeAnswersMap(
+  answers: Record<string, MockAnswerValue>
+): Record<string, MockAnswerValue> {
+  const out: Record<string, MockAnswerValue> = {};
+  for (const [qId, val] of Object.entries(answers ?? {})) {
+    if (!val || typeof val !== 'object') continue;
+    const clean: MockAnswerValue = {};
+    if (typeof val.option === 'string' && val.option.trim().length > 0) {
+      clean.option = val.option;
+    }
+    if (typeof val.text === 'string') {
+      clean.text = val.text;
+    }
+    if (typeof val.partA === 'string') {
+      clean.partA = val.partA;
+    }
+    if (typeof val.partB === 'string') {
+      clean.partB = val.partB;
+    }
+    if (typeof val.flagged === 'boolean') {
+      clean.flagged = val.flagged;
+    }
+    if (Object.keys(clean).length > 0) {
+      out[qId] = clean;
+    }
+  }
+  return out;
+}
+
 export async function fetchMockSubjects(): Promise<MockSubject[]> {
   try {
     const q = query(collection(db, 'mockSubjects'), orderBy('createdAt', 'asc'), limit(50));
@@ -145,6 +174,7 @@ export async function fetchPublicMocks(): Promise<MockTest[]> {
 }
 
 export async function fetchAllMocksAdmin(): Promise<MockTest[]> {
+  console.log("[Admin Mock Read] mockTests kolleksiyasi o'qilmoqda...");
   const q = query(collection(db, 'mockTests'), orderBy('createdAt', 'desc'), limit(100));
   const snap = await getDocs(q);
   const list = snap.docs.map((d) => mapMockTestDoc(d.id, d.data() as Record<string, unknown>));
@@ -154,18 +184,23 @@ export async function fetchAllMocksAdmin(): Promise<MockTest[]> {
   if (!list.some((m) => m.id === ONA_TILI_10_VARIANT_MOCK_ID)) {
     list.push(ONA_TILI_10_VARIANT_MOCK);
   }
+  console.log(`[Admin Mock Read] ${list.length} ta mock yuklandi.`);
   return list;
 }
 
 export async function fetchMockKeyAdmin(mockId: string): Promise<MockKeyDoc> {
+  console.log(`[Admin Kalit O'qish] mockKeys/${mockId} o'qilmoqda...`);
   const snap = await getDoc(doc(db, 'mockKeys', mockId));
   if (!snap.exists()) {
+    console.warn(`[Admin Kalit O'qish] mockKeys/${mockId} hujjati topilmadi.`);
     return { mockId, keys: {} };
   }
   const data = snap.data();
+  const keys = (data.keys as MockKeyDoc['keys']) ?? {};
+  console.log(`[Admin Kalit O'qish] mockKeys/${mockId} yuklandi (${Object.keys(keys).length} ta kalit).`);
   return {
     mockId: String(data.mockId ?? mockId),
-    keys: (data.keys as MockKeyDoc['keys']) ?? {},
+    keys,
   };
 }
 
@@ -248,33 +283,47 @@ export async function fetchMockPublicResult(
 ): Promise<MockPublicResult | null> {
   const docId = getMockResultDocId(mockId, telegram);
   if (!docId) return null;
-  const snap = await getDoc(doc(db, 'mockPublic', docId));
-  if (!snap.exists()) return null;
-  const data = snap.data();
-  return {
-    id: snap.id,
-    mockId: String(data.mockId ?? mockId),
-    mockTitle: String(data.mockTitle ?? ''),
-    telegram: String(data.telegram ?? telegram),
-    totalScore: Number(data.totalScore ?? 0),
-    rank: Number(data.rank ?? 0),
-    totalParticipants: Number(data.totalParticipants ?? 0),
-    publishedAtMs: data.publishedAt instanceof Timestamp ? data.publishedAt.toMillis() : Date.now(),
-    raschEnabled: typeof data.raschEnabled === 'boolean' ? data.raschEnabled : undefined,
-    raschScore: typeof data.raschScore === 'number' ? data.raschScore : undefined,
-    grade: typeof data.grade === 'string' ? (data.grade as RaschGradeLabel) : undefined,
-    correctCount: typeof data.correctCount === 'number' ? data.correctCount : undefined,
-    incorrectCount: typeof data.incorrectCount === 'number' ? data.incorrectCount : undefined,
-    totalQuestions: typeof data.totalQuestions === 'number' ? data.totalQuestions : undefined,
-    theta: typeof data.theta === 'number' ? data.theta : undefined,
-    thetaSe: typeof data.thetaSe === 'number' ? data.thetaSe : undefined,
-    isProvisional: typeof data.isProvisional === 'boolean' ? data.isProvisional : undefined,
-    rawScore: typeof data.rawScore === 'number' ? data.rawScore : undefined,
-    maxRawScore: typeof data.maxRawScore === 'number' ? data.maxRawScore : undefined,
-    itemAnalysis: Array.isArray(data.itemAnalysis)
-      ? (data.itemAnalysis as MockItemAnalysisEntry[])
-      : undefined,
-  };
+  console.log(`[MockPublic O'qish] Hujjat tekshirilmoqda: mockPublic/${docId}`);
+  try {
+    const snap = await getDoc(doc(db, 'mockPublic', docId));
+    if (!snap.exists()) {
+      console.warn(`[MockPublic O'qish] Hujjat topilmadi: mockPublic/${docId}`);
+      return null;
+    }
+    const data = snap.data();
+    console.log(`[MockPublic O'qish] Natija topildi: mockPublic/${docId}`, {
+      rank: data.rank,
+      raschScore: data.raschScore,
+      totalScore: data.totalScore,
+    });
+    return {
+      id: snap.id,
+      mockId: String(data.mockId ?? mockId),
+      mockTitle: String(data.mockTitle ?? ''),
+      telegram: String(data.telegram ?? telegram),
+      totalScore: Number(data.totalScore ?? 0),
+      rank: Number(data.rank ?? 0),
+      totalParticipants: Number(data.totalParticipants ?? 0),
+      publishedAtMs: data.publishedAt instanceof Timestamp ? data.publishedAt.toMillis() : Date.now(),
+      raschEnabled: typeof data.raschEnabled === 'boolean' ? data.raschEnabled : undefined,
+      raschScore: typeof data.raschScore === 'number' ? data.raschScore : undefined,
+      grade: typeof data.grade === 'string' ? (data.grade as RaschGradeLabel) : undefined,
+      correctCount: typeof data.correctCount === 'number' ? data.correctCount : undefined,
+      incorrectCount: typeof data.incorrectCount === 'number' ? data.incorrectCount : undefined,
+      totalQuestions: typeof data.totalQuestions === 'number' ? data.totalQuestions : undefined,
+      theta: typeof data.theta === 'number' ? data.theta : undefined,
+      thetaSe: typeof data.thetaSe === 'number' ? data.thetaSe : undefined,
+      isProvisional: typeof data.isProvisional === 'boolean' ? data.isProvisional : undefined,
+      rawScore: typeof data.rawScore === 'number' ? data.rawScore : undefined,
+      maxRawScore: typeof data.maxRawScore === 'number' ? data.maxRawScore : undefined,
+      itemAnalysis: Array.isArray(data.itemAnalysis)
+        ? (data.itemAnalysis as MockItemAnalysisEntry[])
+        : undefined,
+    };
+  } catch (error) {
+    console.error(`[MockPublic O'qish] Xatolik (mockPublic/${docId}):`, error);
+    throw error;
+  }
 }
 
 export interface ServerMockScoreResponse {
@@ -331,6 +380,8 @@ export interface ServerCalibrationResponse {
   ok: boolean;
   mockId: string;
   published: boolean;
+  publishedCount?: number;
+  publishedDocIds?: string[];
   calibration: MockCalibrationDoc;
   participantEstimates: Record<string, RaschPersonEstimate>;
 }
@@ -342,8 +393,9 @@ export async function requestServerRaschCalibrate(params: {
 }): Promise<ServerCalibrationResponse> {
   const token = await auth.currentUser?.getIdToken();
   if (!token) {
-    throw new Error('Admin sessiyasi topilmadi. Qayta kiring.');
+    throw new Error('Admin sessiyasi topilmadi. Google bilan qayta kiring.');
   }
+  console.log('[Admin Rasch API] So‘rov yuborilmoqda:', params);
   const res = await fetch('/api/rasch/calibrate', {
     method: 'POST',
     headers: {
@@ -354,8 +406,15 @@ export async function requestServerRaschCalibrate(params: {
   });
   const data = (await res.json()) as ServerCalibrationResponse & { error?: string };
   if (!res.ok) {
+    console.error('[Admin Rasch API] Xatolik javobi:', res.status, data);
     throw new Error(data.error || 'Serverda Rasch kalibratsiyasi bajarilmadi.');
   }
+  console.log('[Admin Rasch API] Muvaffaqiyatli javob:', {
+    mockId: data.mockId,
+    published: data.published,
+    publishedCount: data.publishedCount,
+    participantCount: data.calibration.participantCount,
+  });
   return data;
 }
 
@@ -364,6 +423,7 @@ function toFirestoreValue(val: unknown): Record<string, unknown> {
   if (typeof val === 'string') return { stringValue: val };
   if (typeof val === 'boolean') return { booleanValue: val };
   if (typeof val === 'number') {
+    if (!Number.isFinite(val)) return { doubleValue: 0 };
     return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
   }
   if (Array.isArray(val)) {
@@ -381,6 +441,94 @@ function toFirestoreValue(val: unknown): Record<string, unknown> {
   return { stringValue: String(val) };
 }
 
+function buildMockCommitPayload(
+  docId: string,
+  answers: Record<string, MockAnswerValue>,
+  warnings: string[],
+  status: 'jarayonda' | 'topshirildi' | 'vaqt tugadi'
+): { url: string; body: string } {
+  const projectId = firebaseConfig.projectId;
+  const databaseId = firebaseConfig.firestoreDatabaseId || '(default)';
+  const apiKey = firebaseConfig.apiKey;
+  const docPath = `projects/${projectId}/databases/${databaseId}/documents/mockResults/${docId}`;
+  const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${databaseId}/documents:commit?key=${encodeURIComponent(apiKey)}`;
+
+  const cleanAnswers = sanitizeAnswersMap(answers);
+  const updateFields: Record<string, unknown> = {
+    answers: toFirestoreValue(cleanAnswers),
+    status: { stringValue: status },
+    warnings: {
+      arrayValue: {
+        values: warnings.slice(0, 50).map((w) => ({ stringValue: w.slice(0, 200) })),
+      },
+    },
+  };
+
+  const updateMaskPaths = ['answers', 'status', 'warnings'];
+  const updateTransforms: Array<Record<string, unknown>> = [];
+
+  if (status === 'jarayonda') {
+    updateFields.finishedAt = { nullValue: null };
+    updateMaskPaths.push('finishedAt');
+  } else {
+    updateTransforms.push({
+      fieldPath: 'finishedAt',
+      setToServerValue: 'REQUEST_TIME',
+    });
+  }
+
+  const body = JSON.stringify({
+    writes: [
+      {
+        update: {
+          name: docPath,
+          fields: updateFields,
+        },
+        updateMask: {
+          fieldPaths: updateMaskPaths,
+        },
+        ...(updateTransforms.length > 0 ? { updateTransforms } : {}),
+      },
+    ],
+  });
+
+  return { url, body };
+}
+
+export async function commitMockResultFinalRest(
+  docId: string,
+  answers: Record<string, MockAnswerValue>,
+  warnings: string[],
+  status: 'jarayonda' | 'topshirildi' | 'vaqt tugadi'
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { url, body } = buildMockCommitPayload(docId, answers, warnings, status);
+    const token = (await auth.currentUser?.getIdToken().catch(() => null)) ?? getCachedIdToken();
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    console.log(`[Mock Save REST] Yuborilmoqda: mockResults/${docId}, status=${status}`);
+    const res = await fetch(url, {
+      method: 'POST',
+      headers,
+      body,
+    });
+    if (!res.ok) {
+      const txt = await res.text();
+      console.error(`[Mock Save REST] HTTP ${res.status} xatosi:`, txt);
+      return { ok: false, error: `HTTP ${res.status}: ${txt}` };
+    }
+    console.log(`[Mock Save REST] Muvaffaqiyatli saqlandi: mockResults/${docId}`);
+    return { ok: true };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    console.error('[Mock Save REST] Tarmoq xatosi:', msg);
+    return { ok: false, error: msg };
+  }
+}
+
 export function sendKeepaliveMockCommit(
   docId: string,
   answers: Record<string, MockAnswerValue>,
@@ -388,62 +536,29 @@ export function sendKeepaliveMockCommit(
   status: 'jarayonda' | 'topshirildi' | 'vaqt tugadi'
 ): void {
   try {
-    const projectId = firebaseConfig.projectId;
-    const databaseId = firebaseConfig.firestoreDatabaseId || '(default)';
-    const apiKey = firebaseConfig.apiKey;
-    const docPath = `projects/${projectId}/databases/${databaseId}/documents/mockResults/${docId}`;
-    const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${databaseId}/documents:commit?key=${encodeURIComponent(apiKey)}`;
-
-    const updateFields: Record<string, unknown> = {
-      answers: toFirestoreValue(answers),
-      status: { stringValue: status },
-      warnings: {
-        arrayValue: {
-          values: warnings.slice(0, 50).map((w) => ({ stringValue: w.slice(0, 200) })),
-        },
-      },
-    };
-
-    const updateMaskPaths = ['answers', 'status', 'warnings'];
-    const updateTransforms: Array<Record<string, unknown>> = [];
-
-    if (status === 'jarayonda') {
-      updateFields.finishedAt = { nullValue: null };
-      updateMaskPaths.push('finishedAt');
-    } else {
-      updateTransforms.push({
-        fieldPath: 'finishedAt',
-        setToServerValue: 'REQUEST_TIME',
-      });
-    }
-
-    const body = JSON.stringify({
-      writes: [
-        {
-          update: {
-            name: docPath,
-            fields: updateFields,
-          },
-          updateMask: {
-            fieldPaths: updateMaskPaths,
-          },
-          ...(updateTransforms.length > 0 ? { updateTransforms } : {}),
-        },
-      ],
-    });
-
+    const { url, body } = buildMockCommitPayload(docId, answers, warnings, status);
     const token = getCachedIdToken();
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) {
       headers.Authorization = `Bearer ${token}`;
     }
 
+    console.log(`[Mock Save Keepalive] Yuborilmoqda: mockResults/${docId}, status=${status}`);
     void fetch(url, {
       method: 'POST',
       headers,
       body,
       keepalive: true,
-    });
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          const txt = await res.text().catch(() => '');
+          console.error(`[Mock Save Keepalive] HTTP ${res.status}:`, txt);
+        }
+      })
+      .catch((err) => {
+        console.warn('[Mock Save Keepalive] Fetch xatosi:', err);
+      });
   } catch {
     // Best-effort keepalive
   }
