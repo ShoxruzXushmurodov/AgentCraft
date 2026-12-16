@@ -113,6 +113,7 @@ export interface MockQuestionGrade {
 
 export interface MockResultDoc {
   id: string;
+  uid?: string;
   mockId: string;
   mockTitle: string;
   name: string;

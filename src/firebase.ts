@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, onIdTokenChanged } from 'firebase/auth';
 import {
   collection,
   doc,
@@ -34,6 +34,26 @@ export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+let cachedIdToken: string | null = null;
+onIdTokenChanged(auth, (user) => {
+  if (!user) {
+    cachedIdToken = null;
+    return;
+  }
+  void user
+    .getIdToken()
+    .then((token) => {
+      cachedIdToken = token;
+    })
+    .catch(() => {
+      cachedIdToken = null;
+    });
+});
+
+export function getCachedIdToken(): string | null {
+  return cachedIdToken;
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -109,6 +129,7 @@ export interface CandidateRegistration {
 
 export interface ResultDocument {
   id: string;
+  uid?: string;
   name: string;
   age: number;
   telegram: string;
@@ -188,9 +209,14 @@ export function sendKeepaliveStatusCommit(
       ],
     });
 
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (cachedIdToken) {
+      headers.Authorization = `Bearer ${cachedIdToken}`;
+    }
+
     void fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body,
       keepalive: true,
     });

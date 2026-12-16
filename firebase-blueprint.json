@@ -16,9 +16,10 @@
         "status": { "type": "string", "enum": ["jarayonda", "topshirildi", "vaqt tugadi", "chiqib ketgan"] },
         "startedAt": { "type": "string", "format": "date-time" },
         "finishedAt": { "type": "string", "format": "date-time" },
-        "warnings": { "type": "array" }
+        "warnings": { "type": "array" },
+        "uid": { "type": "string", "minLength": 10, "maxLength": 128 }
       },
-      "required": ["name", "age", "telegram", "region", "district", "testId", "testTitle", "answers", "status", "startedAt", "finishedAt", "warnings"]
+      "required": ["name", "age", "telegram", "region", "district", "testId", "testTitle", "answers", "status", "startedAt", "finishedAt", "warnings", "uid"]
     },
     "CustomTest": {
       "title": "CustomTest",
@@ -160,9 +161,10 @@
         "grade": { "type": "string", "maxLength": 40 },
         "isProvisional": { "type": "boolean" },
         "personFitInfit": { "type": "number" },
-        "personFitOutfit": { "type": "number" }
+        "personFitOutfit": { "type": "number" },
+        "uid": { "type": "string", "minLength": 10, "maxLength": 128 }
       },
-      "required": ["mockId", "mockTitle", "name", "age", "telegram", "region", "district", "answers", "status", "startedAt", "finishedAt", "warnings"]
+      "required": ["mockId", "mockTitle", "name", "age", "telegram", "region", "district", "answers", "status", "startedAt", "finishedAt", "warnings", "uid"]
     },
     "MockPublic": {
       "title": "MockPublic",
@@ -232,9 +234,25 @@
         "ts": { "type": "string", "format": "date-time" }
       },
       "required": ["ts"]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Foydalanuvchi akkaunti (Telegram username bo'yicha profil va anonim qurilma uid bog'lanishi).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "age": { "type": "integer" },
+        "telegram": { "type": "string", "minLength": 6, "maxLength": 33, "pattern": "^@[a-zA-Z0-9_]{5,32}$" },
+        "region": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "district": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "uid": { "type": "string", "minLength": 10, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "age", "telegram", "region", "district", "uid", "createdAt"]
     }
   },
   "firestore": {
+    "/users/{username}": { "schema": { "$ref": "#/entities/UserAccount" }, "description": "Foydalanuvchi akkauntlari." },
     "/results/{resultId}": { "schema": { "$ref": "#/entities/CandidateResult" }, "description": "AgentCraft testi natijalari." },
     "/tests/{testId}": { "schema": { "$ref": "#/entities/CustomTest" }, "description": "Admin qo'shgan testlar." },
     "/courses/{courseId}": { "schema": { "$ref": "#/entities/Course" }, "description": "Kurslar va videodarsliklar." },

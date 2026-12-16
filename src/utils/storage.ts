@@ -109,6 +109,21 @@ export function getAllTestLocks(): StoredTestLock[] {
   return results.sort((a, b) => b.finishedAtMs - a.finishedAtMs);
 }
 
+export function clearAllTestLocks(): void {
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (key && key.startsWith(LOCK_STORAGE_PREFIX)) {
+        keysToRemove.push(key);
+      }
+    }
+    keysToRemove.forEach((key) => window.localStorage.removeItem(key));
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 export type ThemeMode = 'light' | 'dark';
 
 export function getStoredTheme(): ThemeMode {

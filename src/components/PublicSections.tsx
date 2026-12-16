@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Award,
   Bell,
   BookOpen,
   CheckCircle2,
@@ -16,10 +17,12 @@ import {
   Send,
   Shield,
   Sun,
+  User,
   Users,
   X,
   Youtube,
 } from 'lucide-react';
+import type { UserAccount } from '../accountFirebase';
 import {
   QUESTIONS,
   type CourseItem,
@@ -29,18 +32,29 @@ import {
   type SiteSettingsData,
   type TestDefinition,
 } from '../data/questions';
+import type { ResultDocument } from '../firebase';
 import { downloadTestResultPdf } from '../utils/pdfExport';
 import { getTestLock, type StoredTestLock, type ThemeMode } from '../utils/storage';
 
-export type PublicTab = 'home' | 'tests' | 'mock' | 'courses' | 'events' | 'users' | 'contact';
+export type PublicTab =
+  | 'home'
+  | 'tests'
+  | 'mock'
+  | 'courses'
+  | 'events'
+  | 'my_results'
+  | 'users'
+  | 'contact';
 
 interface SiteHeaderProps {
   activeTab: PublicTab;
   settings: SiteSettingsData;
   eventsCount: number;
   theme: ThemeMode;
+  account: UserAccount | null;
   onToggleTheme: () => void;
   onSelectTab: (tab: PublicTab) => void;
+  onOpenProfile: () => void;
 }
 
 const NAV_ITEMS: Array<{ id: PublicTab; label: string }> = [
@@ -49,6 +63,7 @@ const NAV_ITEMS: Array<{ id: PublicTab; label: string }> = [
   { id: 'mock', label: 'Mock' },
   { id: 'courses', label: 'Kurslar' },
   { id: 'events', label: 'Hodisalar' },
+  { id: 'my_results', label: 'Mening natijalarim' },
   { id: 'users', label: 'Foydalanuvchilar' },
   { id: 'contact', label: 'Aloqa' },
 ];
@@ -58,8 +73,10 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   settings,
   eventsCount,
   theme,
+  account,
   onToggleTheme,
   onSelectTab,
+  onOpenProfile,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -79,7 +96,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
           {settings.siteName}
         </button>
 
-        <nav className="hidden lg:flex items-center gap-6 text-sm font-medium">
+        <nav className="hidden lg:flex items-center gap-4 xl:gap-6 text-sm font-medium">
           {NAV_ITEMS.map((item) => {
             const isActive = activeTab === item.id;
             return (
@@ -105,6 +122,21 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
         </nav>
 
         <div className="flex items-center gap-2 shrink-0">
+          {account && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onOpenProfile();
+              }}
+              aria-label="Profil"
+              className="min-h-[44px] px-3 rounded-xl border border-[#B8D4D6] dark:border-[#0F5257] bg-[#EAF3F3] dark:bg-[#0F5257]/30 hover:opacity-90 text-[#0F5257] dark:text-[#7CD7DC] inline-flex items-center justify-center gap-2 text-sm font-semibold transition-opacity cursor-pointer"
+            >
+              <User className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="whitespace-nowrap">Profil</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onToggleTheme}
@@ -156,6 +188,19 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
               </button>
             );
           })}
+          {account && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onOpenProfile();
+              }}
+              className="w-full min-h-[48px] px-4 rounded-xl text-left text-base font-semibold flex items-center justify-between bg-[#EAF3F3]/60 dark:bg-[#0F5257]/20 text-[#0F5257] dark:text-[#7CD7DC] cursor-pointer"
+            >
+              <span>Profil ({account.telegram})</span>
+              <User className="w-4 h-4" aria-hidden="true" />
+            </button>
+          )}
         </nav>
       )}
     </header>
@@ -257,8 +302,10 @@ interface HomeSectionProps {
   mocksCount?: number;
   courses: CourseItem[];
   events: SiteEventItem[];
+  account: UserAccount | null;
   onStartTest: (test: TestDefinition) => void;
   onSelectTab: (tab: PublicTab) => void;
+  onOpenProfile: () => void;
 }
 
 export const HomeSection: React.FC<HomeSectionProps> = ({
@@ -267,15 +314,55 @@ export const HomeSection: React.FC<HomeSectionProps> = ({
   mocksCount = 0,
   courses,
   events,
+  account,
   onStartTest,
   onSelectTab,
+  onOpenProfile,
 }) => {
   const activeTests = tests.filter((t) => t.isActive);
   const primaryTest = activeTests[0];
   const latestEvent = events[0];
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 lg:py-16 space-y-12">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 lg:py-16 space-y-10">
+      {/* Greeting Banner for Authenticated User */}
+      {account && (
+        <div className="bg-white dark:bg-slate-900 border border-[#B8D4D6] dark:border-[#0F5257] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-[#EAF3F3] dark:bg-[#0F5257]/40 text-[#0F5257] dark:text-[#5EC2C7] flex items-center justify-center shrink-0">
+              <User className="w-5 h-5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 truncate">
+                Salom, {account.name}
+              </p>
+              <p className="text-sm font-mono text-[#0F5257] dark:text-[#5EC2C7] truncate">
+                {account.telegram}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => onSelectTab('my_results')}
+              className="min-h-[48px] px-4 py-2 rounded-xl bg-[#0F5257] hover:bg-[#0A3D41] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
+            >
+              <Award className="w-4 h-4" aria-hidden="true" />
+              <span>Mening natijalarim</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenProfile}
+              className="min-h-[48px] px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
+            >
+              <User className="w-4 h-4" aria-hidden="true" />
+              <span>Profil</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Notification banner if admin posted an event */}
       {latestEvent && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -436,6 +523,7 @@ export const HomeSection: React.FC<HomeSectionProps> = ({
 
 interface TestsSectionProps {
   tests: TestDefinition[];
+  myTestResults: ResultDocument[];
   onStartTest: (test: TestDefinition) => void;
   onViewLockedResult: (lock: StoredTestLock) => void;
   onBackToHome: () => void;
@@ -443,6 +531,7 @@ interface TestsSectionProps {
 
 export const TestsSection: React.FC<TestsSectionProps> = ({
   tests,
+  myTestResults,
   onStartTest,
   onViewLockedResult,
   onBackToHome,
@@ -472,7 +561,36 @@ export const TestsSection: React.FC<TestsSectionProps> = ({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {activeTests.map((test) => {
-            const existingLock = getTestLock(test.id);
+            const localLock = getTestLock(test.id);
+            const accountSubmission = myTestResults.find(
+              (r) => r.testId === test.id && r.status !== 'jarayonda'
+            );
+            const resolvedLock: StoredTestLock | null =
+              localLock ??
+              (accountSubmission
+                ? {
+                    status:
+                      accountSubmission.status === 'jarayonda'
+                        ? 'topshirildi'
+                        : accountSubmission.status,
+                    telegram: accountSubmission.telegram,
+                    name: accountSubmission.name,
+                    age: accountSubmission.age,
+                    region: accountSubmission.region,
+                    district: accountSubmission.district,
+                    testId: accountSubmission.testId,
+                    testTitle: accountSubmission.testTitle,
+                    answers: accountSubmission.answers,
+                    questions: test.questions,
+                    warnings: accountSubmission.warnings,
+                    startedAtMs: accountSubmission.startedAt?.toMillis(),
+                    finishedAtMs:
+                      accountSubmission.finishedAt?.toMillis() ??
+                      accountSubmission.startedAt?.toMillis() ??
+                      Date.now(),
+                  }
+                : null);
+
             return (
               <div
                 key={test.id}
@@ -500,10 +618,10 @@ export const TestsSection: React.FC<TestsSectionProps> = ({
                   </p>
                 </div>
 
-                {existingLock ? (
+                {resolvedLock ? (
                   <button
                     type="button"
-                    onClick={() => onViewLockedResult(existingLock)}
+                    onClick={() => onViewLockedResult(resolvedLock)}
                     className="w-full min-h-[48px] px-5 py-3 rounded-xl border border-[#0F5257] dark:border-[#5EC2C7] text-[#0F5257] dark:text-[#5EC2C7] hover:bg-[#EAF3F3] dark:hover:bg-[#0F5257]/20 font-semibold text-base inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <CheckCircle2 className="w-5 h-5" aria-hidden="true" />

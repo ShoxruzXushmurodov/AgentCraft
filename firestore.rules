@@ -48,7 +48,31 @@ service cloud.firestore {
         && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    // --- Existing AgentCraft Test Rules (Unchanged behavior) ---
+    function isValidUsername(username) {
+      return username is string
+        && username.size() >= 5
+        && username.size() <= 32
+        && username.matches('^[a-z0-9_]{5,32}$');
+    }
+
+    function isValidUserAccount(data) {
+      return data.keys().hasAll([
+          'name', 'age', 'telegram', 'region', 'district', 'uid', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'age', 'telegram', 'region', 'district', 'uid', 'createdAt'
+        ])
+        && data.name is string && data.name.size() >= 3 && data.name.size() <= 120
+        && data.age is int && data.age >= 5 && data.age <= 120
+        && data.telegram is string && data.telegram.size() >= 6 && data.telegram.size() <= 33
+        && data.telegram.matches('^@[a-zA-Z0-9_]{5,32}$')
+        && data.region is string && data.region.size() >= 3 && data.region.size() <= 80
+        && data.district is string && data.district.size() >= 2 && data.district.size() <= 100
+        && (data.uid == null || (data.uid is string && data.uid.size() >= 10 && data.uid.size() <= 128))
+        && data.createdAt is timestamp;
+    }
+
+    // --- Existing AgentCraft Test Rules (with uid ownership) ---
     function isValidResult(data) {
       return data.keys().hasAll([
           'name',
@@ -76,7 +100,8 @@ service cloud.firestore {
           'status',
           'startedAt',
           'finishedAt',
-          'warnings'
+          'warnings',
+          'uid'
         ])
         && data.name is string && data.name.size() >= 3 && data.name.size() <= 120
         && data.age is int && data.age >= 5 && data.age <= 120
@@ -95,6 +120,7 @@ service cloud.firestore {
         && (data.finishedAt == null || data.finishedAt is timestamp)
         && data.warnings is list
         && data.warnings.size() <= 50
+        && (!('uid' in data) || (data.uid is string && data.uid.size() >= 10 && data.uid.size() <= 128))
         && (
           data.warnings.size() == 0
           || (
@@ -227,7 +253,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'mockId', 'mockTitle', 'name', 'age', 'telegram', 'region', 'district',
-          'answers', 'status', 'startedAt', 'finishedAt', 'warnings',
+          'answers', 'status', 'startedAt', 'finishedAt', 'warnings', 'uid',
           'testScore', 'writtenScore', 'totalScore', 'questionGrades', 'needsManualReview',
           'rawScore', 'maxRawScore', 'correctCount', 'incorrectCount', 'totalGradedQuestions',
           'theta', 'thetaSe', 'raschScore', 'grade', 'isProvisional',
@@ -248,6 +274,7 @@ service cloud.firestore {
         && (data.finishedAt == null || data.finishedAt is timestamp)
         && data.warnings is list
         && data.warnings.size() <= 50
+        && (!('uid' in data) || (data.uid is string && data.uid.size() >= 10 && data.uid.size() <= 128))
         && (
           data.warnings.size() == 0
           || (
@@ -332,13 +359,61 @@ service cloud.firestore {
 
     // --- Collection Match Blocks ---
 
+    match /users/{username} {
+      allow get: if isValidUsername(username)
+        && isSignedIn()
+        && (isAdmin() || resource == null || existing().uid == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && existing().uid == request.auth.uid);
+      allow delete: if isValidUsername(username) && isAdmin();
+
+      allow create: if isValidUsername(username)
+        && isSignedIn()
+        && isValidUserAccount(incoming())
+        && incoming().uid is string
+        && incoming().uid == request.auth.uid
+        && incoming().telegram.lower()[1:incoming().telegram.size()] == username
+        && incoming().createdAt == request.time;
+
+      allow update: if isValidUsername(username)
+        && isSignedIn()
+        && isValidUserAccount(incoming())
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'name', 'age', 'region', 'district'])
+            && incoming().telegram == existing().telegram
+            && incoming().createdAt == existing().createdAt
+          )
+          || (
+            existing().uid != null
+            && existing().uid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'age', 'region', 'district'])
+            && incoming().uid == existing().uid
+            && incoming().telegram == existing().telegram
+            && incoming().createdAt == existing().createdAt
+          )
+          || (
+            existing().uid == null
+            && incoming().uid is string
+            && incoming().uid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'name', 'age', 'region', 'district'])
+            && incoming().telegram == existing().telegram
+            && incoming().createdAt == existing().createdAt
+          )
+        );
+    }
+
     match /results/{resultId} {
-      allow get: if isValidResultId(resultId) && isAdmin();
-      allow list: if isAdmin();
+      allow get: if isValidResultId(resultId)
+        && (isAdmin() || (isSignedIn() && existing().uid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().uid == request.auth.uid);
       allow delete: if isValidResultId(resultId) && isAdmin();
 
       allow create: if isValidResultId(resultId)
+        && isSignedIn()
         && isValidResult(incoming())
+        && 'uid' in incoming()
+        && incoming().uid == request.auth.uid
         && incoming().status == 'jarayonda'
         && incoming().startedAt == request.time
         && incoming().finishedAt == null
@@ -350,7 +425,10 @@ service cloud.firestore {
         );
 
       allow update: if isValidResultId(resultId)
+        && isSignedIn()
         && isValidResult(incoming())
+        && existing().uid == request.auth.uid
+        && incoming().uid == existing().uid
         && existing().status == 'jarayonda'
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'status', 'answers', 'finishedAt', 'warnings'
@@ -428,12 +506,16 @@ service cloud.firestore {
     }
 
     match /mockResults/{docId} {
-      allow get: if isValidGenericId(docId) && isAdmin();
-      allow list: if isAdmin();
+      allow get: if isValidGenericId(docId)
+        && (isAdmin() || (isSignedIn() && existing().uid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().uid == request.auth.uid);
       allow delete: if isValidGenericId(docId) && isAdmin();
 
       allow create: if isValidGenericId(docId)
+        && isSignedIn()
         && isValidMockResultPayload(incoming())
+        && 'uid' in incoming()
+        && incoming().uid == request.auth.uid
         && incoming().status == 'jarayonda'
         && incoming().startedAt == request.time
         && incoming().finishedAt == null
@@ -447,6 +529,7 @@ service cloud.firestore {
         && docId == (incoming().mockId + '_' + incoming().telegram.lower()[1:incoming().telegram.size()]);
 
       allow update: if isValidGenericId(docId)
+        && isSignedIn()
         && isValidMockResultPayload(incoming())
         && (
           (
@@ -459,7 +542,9 @@ service cloud.firestore {
             ])
           )
           || (
-            existing().status == 'jarayonda'
+            existing().uid == request.auth.uid
+            && incoming().uid == existing().uid
+            && existing().status == 'jarayonda'
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'answers', 'status', 'finishedAt', 'warnings'
             ])

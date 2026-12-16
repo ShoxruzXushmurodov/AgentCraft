@@ -72,3 +72,18 @@ export function getMockSubmissionLock(mockId: string): MockSubmissionLock | null
     return null;
   }
 }
+
+export function clearAllMockLocks(): void {
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (key && (key.startsWith(MOCK_LOCK_PREFIX) || key.startsWith(MOCK_DRAFT_PREFIX))) {
+        keysToRemove.push(key);
+      }
+    }
+    keysToRemove.forEach((key) => window.localStorage.removeItem(key));
+  } catch {
+    // Ignore storage access errors
+  }
+}

@@ -14,13 +14,14 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import type { UserAccount } from '../accountFirebase';
 import { VALIDATION_LIMITS } from '../data/questions';
 import {
   fetchMockPublicResult,
   requestServerMockScore,
   type ServerMockScoreResponse,
 } from '../mockFirebase';
-import type { MockPublicResult, MockSubject, MockTest } from '../types/mock';
+import type { MockPublicResult, MockResultDoc, MockSubject, MockTest } from '../types/mock';
 import {
   formatTashkentDateTime,
   formatTashkentTime,
@@ -33,6 +34,8 @@ interface MockBrowseSectionProps {
   subjects: MockSubject[];
   mocks: MockTest[];
   selectedSubjectId: string | null;
+  account: UserAccount | null;
+  myMockResults: MockResultDoc[];
   onSelectSubject: (subjectId: string | null) => void;
   onStartMock: (mock: MockTest) => void;
   onBackToHome: () => void;
@@ -42,6 +45,8 @@ export const MockBrowseSection: React.FC<MockBrowseSectionProps> = ({
   subjects,
   mocks,
   selectedSubjectId,
+  account,
+  myMockResults,
   onSelectSubject,
   onStartMock,
   onBackToHome,
@@ -96,17 +101,26 @@ export const MockBrowseSection: React.FC<MockBrowseSectionProps> = ({
 
       // If admin hasn't published mockPublic yet after 23:00, compute individual Rasch 1PL score from server
       const localLock = getMockSubmissionLock(targetMock.id);
-      if (
-        localLock &&
-        localLock.telegram.toLowerCase() === cleanTg.toLowerCase() &&
-        localLock.submittedAnswers
-      ) {
-        const serverScore = await requestServerMockScore(targetMock.id, localLock.submittedAnswers);
+      const accountSubmission = myMockResults.find(
+        (r) => r.mockId === targetMock.id && r.status !== 'jarayonda'
+      );
+      const fallbackAnswers =
+        localLock && localLock.telegram.toLowerCase() === cleanTg.toLowerCase()
+          ? localLock.submittedAnswers
+          : accountSubmission &&
+              accountSubmission.telegram.toLowerCase() === cleanTg.toLowerCase()
+            ? accountSubmission.answers
+            : undefined;
+
+      if (fallbackAnswers) {
+        const serverScore = await requestServerMockScore(targetMock.id, fallbackAnswers);
         if (serverScore?.available) {
-          setMockSubmissionLock({
-            ...localLock,
-            serverSummary: serverScore,
-          });
+          if (localLock) {
+            setMockSubmissionLock({
+              ...localLock,
+              serverSummary: serverScore,
+            });
+          }
           setLookupServerSummary(serverScore);
           return;
         }
@@ -227,6 +241,12 @@ export const MockBrowseSection: React.FC<MockBrowseSectionProps> = ({
           {subjectMocks.map((mock) => {
             const schedule = getMockScheduleInfo(mock, nowMs);
             const localLock = getMockSubmissionLock(mock.id);
+            const accountSubmission = myMockResults.find(
+              (r) => r.mockId === mock.id && r.status !== 'jarayonda'
+            );
+            const submittedTelegram =
+              localLock?.telegram ?? accountSubmission?.telegram ?? account?.telegram ?? '';
+            const isSubmitted = Boolean(localLock || accountSubmission);
 
             const statusClassName =
               schedule.statusKey === 'closed'
@@ -293,11 +313,17 @@ export const MockBrowseSection: React.FC<MockBrowseSectionProps> = ({
                 </div>
 
                 <div className="space-y-2.5">
-                  {localLock ? (
-                    <div className="min-h-[48px] px-4 py-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-sm flex items-center justify-center gap-2">
+                  {isSubmitted ? (
+                    <button
+                      type="button"
+                      onClick={() => onStartMock(mock)}
+                      className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
                       <CheckCircle2 className="w-4 h-4 text-[#0F5257] dark:text-[#5EC2C7]" />
-                      <span>Topshirilgan ({localLock.telegram})</span>
-                    </div>
+                      <span>
+                        Topshirilgan{submittedTelegram ? ` (${submittedTelegram})` : ''}
+                      </span>
+                    </button>
                   ) : schedule.isClosedForAll ? (
                     <div className="min-h-[48px] px-4 py-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-semibold text-sm flex items-center justify-center">
                       Mock yopilgan
@@ -330,7 +356,7 @@ export const MockBrowseSection: React.FC<MockBrowseSectionProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        const tg = localLock?.telegram ?? '';
+                        const tg = submittedTelegram;
                         setLookupMock(mock);
                         setLookupTelegram(tg);
                         setLookupResult(null);

@@ -36,10 +36,16 @@ import {
   ShieldAlert,
   Sun,
   Trash2,
+  UserCheck,
   Users,
   Video,
   X,
 } from 'lucide-react';
+import {
+  fetchAllUserAccountsAdmin,
+  rebindUserDeviceAdmin,
+  type UserAccount,
+} from '../accountFirebase';
 import {
   ADMIN_EMAIL,
   DEFAULT_TEST_ID,
@@ -80,7 +86,7 @@ interface AdminPanelProps {
   onBackToHome: () => void;
 }
 
-type AdminTab = 'users' | 'tests' | 'mocks' | 'courses' | 'events' | 'settings';
+type AdminTab = 'users' | 'accounts' | 'tests' | 'mocks' | 'courses' | 'events' | 'settings';
 type StatusFilter = 'all' | TestStatus;
 
 const STATUS_META: Record<
@@ -173,6 +179,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [selectedCandidate, setSelectedCandidate] = useState<ResultDocument | null>(null);
 
+  // Registered Accounts (Foydalanuvchilar) tab state
+  const [userAccounts, setUserAccounts] = useState<UserAccount[]>([]);
+  const [isLoadingAccounts, setIsLoadingAccounts] = useState(false);
+  const [accountsSearch, setAccountsSearch] = useState('');
+  const [rebindTarget, setRebindTarget] = useState<UserAccount | null>(null);
+  const [isRebinding, setIsRebinding] = useState(false);
+
   // Custom Test Builder state
   const [testTitle, setTestTitle] = useState('');
   const [testDesc, setTestDesc] = useState('');
@@ -223,6 +236,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         if (user.email === ADMIN_EMAIL && user.emailVerified) {
           setCurrentUser(user);
           setAuthError(null);
+        } else if (user.isAnonymous) {
+          // Keep candidate anonymous session intact if user visits Admin panel
+          setCurrentUser(null);
+          setAuthError(null);
         } else {
           setAuthError("Ruxsat yo'q");
           setCurrentUser(null);
@@ -271,11 +288,25 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   }, [authReady, isAuthorizedAdmin]);
 
+  const loadUserAccounts = useCallback(async () => {
+    if (!authReady || !isAuthorizedAdmin) return;
+    setIsLoadingAccounts(true);
+    try {
+      const list = await fetchAllUserAccountsAdmin();
+      setUserAccounts(list);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, 'users');
+    } finally {
+      setIsLoadingAccounts(false);
+    }
+  }, [authReady, isAuthorizedAdmin]);
+
   useEffect(() => {
     if (authReady && isAuthorizedAdmin) {
       void loadResults();
+      void loadUserAccounts();
     }
-  }, [authReady, isAuthorizedAdmin, loadResults]);
+  }, [authReady, isAuthorizedAdmin, loadResults, loadUserAccounts]);
 
   const showToast = (msg: string) => {
     setFeedbackBanner(msg);
@@ -322,6 +353,38 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       );
     });
   }, [results, searchTerm, statusFilter]);
+
+  const filteredAccounts = useMemo(() => {
+    const queryLower = accountsSearch.trim().toLowerCase();
+    if (!queryLower) return userAccounts;
+    return userAccounts.filter(
+      (acc) =>
+        acc.name.toLowerCase().includes(queryLower) ||
+        acc.telegram.toLowerCase().includes(queryLower) ||
+        acc.username.toLowerCase().includes(queryLower) ||
+        acc.region.toLowerCase().includes(queryLower) ||
+        acc.district.toLowerCase().includes(queryLower)
+    );
+  }, [accountsSearch, userAccounts]);
+
+  const handleConfirmRebind = async () => {
+    if (!rebindTarget) return;
+    setIsRebinding(true);
+    try {
+      await rebindUserDeviceAdmin(rebindTarget.username);
+      setUserAccounts((prev) =>
+        prev.map((acc) => (acc.username === rebindTarget.username ? { ...acc, uid: null } : acc))
+      );
+      showToast(
+        `${rebindTarget.telegram} uchun qurilma bog'lanishi uzildi. Endi boshqa qurilmadan kirish mumkin.`
+      );
+      setRebindTarget(null);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `users/${rebindTarget.username}`);
+    } finally {
+      setIsRebinding(false);
+    }
+  };
 
   const counts = useMemo(() => {
     return results.reduce(
@@ -767,7 +830,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           <div className="flex items-center gap-2 py-2">
             {(
               [
-                { id: 'users', label: 'Foydalanuvchilar', Icon: Users },
+                { id: 'users', label: 'Test natijalari', Icon: UserCheck },
+                { id: 'accounts', label: 'Foydalanuvchilar', Icon: Users },
                 { id: 'tests', label: 'Testlar', Icon: ListChecks },
                 { id: 'mocks', label: 'Mocklar', Icon: ClipboardCheck },
                 { id: 'courses', label: 'Kurslar', Icon: BookOpen },
@@ -1073,6 +1137,187 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               )}
             </section>
           </>
+        )}
+
+        {/* TAB 1.5: FOYDALANUVCHILAR (RO'YXATDAN O'TGAN AKKAUNTLAR) */}
+        {activeTab === 'accounts' && (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100">
+                  Ro&apos;yxatdan o&apos;tgan foydalanuvchilar ({userAccounts.length})
+                </h1>
+                <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+                  Har bir Telegram username bir qurilmaga bog&apos;lanadi. Zarur hollarda
+                  qurilmani qayta bog&apos;lashingiz mumkin.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadUserAccounts()}
+                disabled={isLoadingAccounts}
+                className="min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-sm inline-flex items-center gap-2 cursor-pointer"
+              >
+                <RefreshCw
+                  className={`w-4 h-4 ${isLoadingAccounts ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>Yangilash</span>
+              </button>
+            </div>
+
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+              <div className="relative max-w-md">
+                <Search
+                  className="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={accountsSearch}
+                  onChange={(e) => setAccountsSearch(e.target.value)}
+                  placeholder="Ism, @username yoki viloyat bo'yicha qidirish..."
+                  className="w-full min-h-[48px] pl-11 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-base text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F5257]/25 focus:border-[#0F5257]"
+                />
+              </div>
+            </div>
+
+            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+              {isLoadingAccounts ? (
+                <div className="p-12 flex items-center justify-center gap-3 text-slate-600 dark:text-slate-300">
+                  <Loader2 className="w-5 h-5 animate-spin text-[#0F5257]" aria-hidden="true" />
+                  <span className="text-base font-medium">Foydalanuvchilar yuklanmoqda...</span>
+                </div>
+              ) : filteredAccounts.length === 0 ? (
+                <div className="p-12 text-center space-y-2">
+                  <p className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                    Foydalanuvchilar topilmadi
+                  </p>
+                  <p className="text-base text-slate-500 dark:text-slate-400">
+                    Hozircha ro&apos;yxatdan o&apos;tgan akkauntlar mavjud emas.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="hidden lg:block overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                          <th className="py-3.5 px-4">Ism va familiya</th>
+                          <th className="py-3.5 px-4">Username</th>
+                          <th className="py-3.5 px-4">Viloyat / Tuman</th>
+                          <th className="py-3.5 px-4">Ro&apos;yxatdan o&apos;tgan sana</th>
+                          <th className="py-3.5 px-4">Qurilma holati</th>
+                          <th className="py-3.5 px-4 text-right">Amal</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+                        {filteredAccounts.map((acc) => (
+                          <tr
+                            key={acc.username}
+                            className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
+                          >
+                            <td className="py-3.5 px-4">
+                              <div className="font-semibold text-slate-900 dark:text-slate-100">
+                                {acc.name}
+                              </div>
+                              <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                                {acc.age} yosh
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4 font-mono text-[#0F5257] dark:text-[#5EC2C7] font-semibold">
+                              {acc.telegram}
+                            </td>
+                            <td className="py-3.5 px-4 text-slate-700 dark:text-slate-300">
+                              <div>{acc.region}</div>
+                              <div className="text-xs text-slate-500 dark:text-slate-400">
+                                {acc.district}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4 font-mono tabular-nums text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                              {new Date(acc.createdAtMs).toLocaleString('uz-UZ', {
+                                year: 'numeric',
+                                month: '2-digit',
+                                day: '2-digit',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                                hour12: false,
+                              })}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <span
+                                className={`inline-flex items-center px-2.5 py-1 rounded-lg border text-xs font-semibold whitespace-nowrap ${
+                                  acc.uid
+                                    ? 'bg-[#EAF3F3] dark:bg-[#0F5257]/30 text-[#0F5257] dark:text-[#5EC2C7] border-[#B8D4D6] dark:border-[#0F5257]'
+                                    : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                                }`}
+                              >
+                                {acc.uid ? 'Qurilma ulangan' : "Qayta bog'lashga tayyor"}
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-4 text-right">
+                              <button
+                                type="button"
+                                disabled={!acc.uid}
+                                onClick={() => setRebindTarget(acc)}
+                                className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-45 disabled:cursor-not-allowed text-slate-800 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                              >
+                                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Qurilmani qayta bog&apos;lash</span>
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="lg:hidden divide-y divide-slate-200 dark:divide-slate-800">
+                    {filteredAccounts.map((acc) => (
+                      <div key={acc.username} className="p-4 space-y-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="text-base font-bold text-slate-900 dark:text-slate-100">
+                              {acc.name}
+                            </p>
+                            <p className="text-sm font-mono text-[#0F5257] dark:text-[#5EC2C7]">
+                              {acc.telegram} · <span className="tabular-nums">{acc.age} yosh</span>
+                            </p>
+                          </div>
+                          <span
+                            className={`px-2.5 py-1 rounded-lg border text-xs font-semibold whitespace-nowrap ${
+                              acc.uid
+                                ? 'bg-[#EAF3F3] dark:bg-[#0F5257]/30 text-[#0F5257] dark:text-[#5EC2C7] border-[#B8D4D6] dark:border-[#0F5257]'
+                                : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                            }`}
+                          >
+                            {acc.uid ? 'Ulangan' : 'Ochiq'}
+                          </span>
+                        </div>
+                        <p className="text-sm text-slate-600 dark:text-slate-300">
+                          {acc.region} · {acc.district}
+                        </p>
+                        <div className="flex items-center justify-between gap-3 pt-1">
+                          <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                            {new Date(acc.createdAtMs).toLocaleDateString('uz-UZ')}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={!acc.uid}
+                            onClick={() => setRebindTarget(acc)}
+                            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 disabled:opacity-45 text-slate-800 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Qurilmani qayta bog&apos;lash</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </section>
+          </div>
         )}
 
         {/* TAB 2.5: MOCKLAR */}
@@ -1900,6 +2145,48 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 className="min-h-[48px] px-6 py-2.5 rounded-xl bg-[#0F5257] hover:bg-[#0A3D41] text-white font-semibold text-base cursor-pointer"
               >
                 Yopish
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Rebind Device Confirmation Modal */}
+      {rebindTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
+            <div className="flex items-center gap-3 text-slate-900 dark:text-slate-100">
+              <RefreshCw className="w-6 h-6 text-[#0F5257] dark:text-[#5EC2C7] shrink-0" />
+              <h2 className="text-xl font-bold">Qurilmani qayta bog&apos;lash</h2>
+            </div>
+
+            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+              <strong>{rebindTarget.name}</strong> ({rebindTarget.telegram}) akkauntining joriy
+              qurilma bog&apos;lanishini uzishni tasdiqlaysizmi? Shundan so&apos;ng foydalanuvchi
+              yangi qurilmadan aynan shu username bilan ro&apos;yxatdan o&apos;tib kira oladi.
+            </p>
+
+            <div className="flex flex-col-reverse sm:flex-row gap-3">
+              <button
+                type="button"
+                disabled={isRebinding}
+                onClick={() => setRebindTarget(null)}
+                className="flex-1 min-h-[48px] px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-semibold cursor-pointer"
+              >
+                Bekor qilish
+              </button>
+              <button
+                type="button"
+                disabled={isRebinding}
+                onClick={() => void handleConfirmRebind()}
+                className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#0F5257] hover:bg-[#0A3D41] text-white font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {isRebinding && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>Tasdiqlash</span>
               </button>
             </div>
           </div>

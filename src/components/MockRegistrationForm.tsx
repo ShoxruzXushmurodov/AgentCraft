@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, ArrowRight, AlertCircle } from 'lucide-react';
+import { ArrowLeft, ArrowRight, AlertCircle, Loader2 } from 'lucide-react';
 import { UZBEKISTAN_REGIONS, VALIDATION_LIMITS } from '../data/questions';
 import type { CandidateRegistration } from '../firebase';
 import type { MockTest } from '../types/mock';
@@ -7,7 +7,8 @@ import type { MockTest } from '../types/mock';
 interface MockRegistrationFormProps {
   mock: MockTest;
   submitError?: string | null;
-  onSubmit: (data: CandidateRegistration) => void;
+  isSubmitting?: boolean;
+  onSubmit: (data: CandidateRegistration) => void | Promise<void>;
   onBack: () => void;
 }
 
@@ -22,6 +23,7 @@ interface FormErrors {
 export const MockRegistrationForm: React.FC<MockRegistrationFormProps> = ({
   mock,
   submitError,
+  isSubmitting = false,
   onSubmit,
   onBack,
 }) => {
@@ -270,10 +272,20 @@ export const MockRegistrationForm: React.FC<MockRegistrationFormProps> = ({
 
             <button
               type="submit"
-              className="w-full min-h-[52px] px-6 py-3.5 rounded-xl bg-[#0F5257] hover:bg-[#0A3D41] text-white font-semibold text-base sm:text-lg inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              disabled={isSubmitting}
+              className="w-full min-h-[52px] px-6 py-3.5 rounded-xl bg-[#0F5257] hover:bg-[#0A3D41] disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold text-base sm:text-lg inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
-              <span>Davom etish</span>
-              <ArrowRight className="w-5 h-5" aria-hidden="true" />
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+                  <span>Akkaunt tekshirilmoqda...</span>
+                </>
+              ) : (
+                <>
+                  <span>Davom etish</span>
+                  <ArrowRight className="w-5 h-5" aria-hidden="true" />
+                </>
+              )}
             </button>
           </form>
         </section>

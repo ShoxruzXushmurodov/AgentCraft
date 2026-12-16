@@ -18,7 +18,7 @@ import {
   type RaschItemStat,
   type RaschPersonEstimate,
 } from '../shared/rasch.ts';
-import { auth, db } from './firebase';
+import { auth, db, getCachedIdToken } from './firebase';
 import {
   ONA_TILI_10_VARIANT_MOCK,
   ONA_TILI_10_VARIANT_MOCK_ID,
@@ -207,6 +207,7 @@ export async function fetchMockCalibration(mockId: string): Promise<MockCalibrat
 export function mapMockResultDoc(id: string, data: Record<string, unknown>): MockResultDoc {
   return {
     id,
+    uid: typeof data.uid === 'string' ? data.uid : undefined,
     mockId: String(data.mockId ?? ''),
     mockTitle: String(data.mockTitle ?? ''),
     name: String(data.name ?? ''),
@@ -431,9 +432,15 @@ export function sendKeepaliveMockCommit(
       ],
     });
 
+    const token = getCachedIdToken();
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
     void fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body,
       keepalive: true,
     });

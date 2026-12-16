@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { CheckCircle2, Clock } from 'lucide-react';
+import {
+  ensureAnonymousAuth,
+  fetchMyMockResults,
+  fetchMyTestResults,
+  fetchUserAccountByUid,
+  isAdminFirebaseUser,
+  registerOrBindUserAccount,
+  type UserAccount,
+} from './accountFirebase';
 import { AdminPanel } from './components/AdminPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MockBrowseSection } from './components/MockBrowseSection';
@@ -8,6 +18,8 @@ import { MockRegistrationForm } from './components/MockRegistrationForm';
 import { MockRulesModal } from './components/MockRulesModal';
 import { MockSolveScreen } from './components/MockSolveScreen';
 import { MockWaitingRoom } from './components/MockWaitingRoom';
+import { MyResultsSection } from './components/MyResultsSection';
+import { ProfileModal } from './components/ProfileModal';
 import { RaschResultCard } from './components/RaschResultCard';
 import {
   ContactSection,
@@ -33,6 +45,7 @@ import {
   type TestDefinition,
 } from './data/questions';
 import {
+  auth,
   db,
   fetchPublicCourses,
   fetchPublicEvents,
@@ -41,6 +54,7 @@ import {
   fetchSiteSettings,
   getResultDocId,
   type CandidateRegistration,
+  type ResultDocument,
 } from './firebase';
 import {
   fetchMockSubjects,
@@ -51,6 +65,7 @@ import {
 } from './mockFirebase';
 import {
   DEFAULT_MOCK_SUBJECT,
+  type MockResultDoc,
   type MockSubject,
   type MockTest,
 } from './types/mock';
@@ -90,6 +105,11 @@ export default function App() {
   const [mockSubjects, setMockSubjects] = useState<MockSubject[]>([DEFAULT_MOCK_SUBJECT]);
   const [publicMocks, setPublicMocks] = useState<MockTest[]>([]);
 
+  const [account, setAccount] = useState<UserAccount | null>(null);
+  const [myTestResults, setMyTestResults] = useState<ResultDocument[]>([]);
+  const [myMockResults, setMyMockResults] = useState<MockResultDoc[]>([]);
+  const [profileOpen, setProfileOpen] = useState(false);
+
   // Existing AgentCraft Test State
   const [selectedTest, setSelectedTest] = useState<TestDefinition>(DEFAULT_TEST_DEFINITION);
   const [lockedState, setLockedState] = useState<StoredTestLock | null>(null);
@@ -98,6 +118,8 @@ export default function App() {
   );
 
   const [candidate, setCandidate] = useState<CandidateRegistration | null>(null);
+  const [registrationError, setRegistrationError] = useState<string | null>(null);
+  const [isRegistering, setIsRegistering] = useState(false);
   const [rulesError, setRulesError] = useState<string | null>(null);
   const [isStartingTest, setIsStartingTest] = useState(false);
   const [testPerfStart, setTestPerfStart] = useState<number>(0);
@@ -108,6 +130,7 @@ export default function App() {
   const [selectedMock, setSelectedMock] = useState<MockTest | null>(null);
   const [mockCandidate, setMockCandidate] = useState<CandidateRegistration | null>(null);
   const [mockError, setMockError] = useState<string | null>(null);
+  const [isRegisteringMock, setIsRegisteringMock] = useState(false);
   const [isStartingMock, setIsStartingMock] = useState(false);
   const [mockRemainingSeconds, setMockRemainingSeconds] = useState<number>(3600);
   const [mockCompleteStatus, setMockCompleteStatus] = useState<'topshirildi' | 'vaqt tugadi'>(
@@ -149,6 +172,44 @@ export default function App() {
     setPublicMocks(nextMocks);
   }, []);
 
+  const refreshMyHistory = useCallback(async (uid?: string | null) => {
+    if (!uid) {
+      setMyTestResults([]);
+      setMyMockResults([]);
+      return;
+    }
+    const [testsRes, mocksRes] = await Promise.all([
+      fetchMyTestResults(uid),
+      fetchMyMockResults(uid),
+    ]);
+    setMyTestResults(testsRes);
+    setMyMockResults(mocksRes);
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (!user || isAdminFirebaseUser(user)) {
+        setAccount(null);
+        setMyTestResults([]);
+        setMyMockResults([]);
+        return;
+      }
+
+      void (async () => {
+        const foundAccount = await fetchUserAccountByUid(user.uid);
+        if (foundAccount) {
+          setAccount(foundAccount);
+          await refreshMyHistory(user.uid);
+        } else {
+          setAccount(null);
+          setMyTestResults([]);
+          setMyMockResults([]);
+        }
+      })();
+    });
+    return unsubscribe;
+  }, [refreshMyHistory]);
+
   useEffect(() => {
     void refreshPublicData();
   }, [refreshPublicData]);
@@ -161,37 +222,108 @@ export default function App() {
   const goToHome = useCallback(() => {
     setMode('public');
     setActiveTab('home');
+    setRegistrationError(null);
     setRulesError(null);
     setMockError(null);
   }, []);
 
-  const handleSelectTab = useCallback((tab: PublicTab) => {
-    setMode('public');
-    setActiveTab(tab);
-    setLocalSubmissions(getAllTestLocks());
-    if (tab === 'mock') {
-      setSelectedSubjectId(null);
-    }
-  }, []);
+  const handleSelectTab = useCallback(
+    (tab: PublicTab) => {
+      setMode('public');
+      setActiveTab(tab);
+      setLocalSubmissions(getAllTestLocks());
+      if (tab === 'mock') {
+        setSelectedSubjectId(null);
+      }
+      if (tab === 'my_results' && account?.uid) {
+        void refreshMyHistory(account.uid);
+      }
+    },
+    [account?.uid, refreshMyHistory]
+  );
 
   // --- Existing AgentCraft Test Handlers ---
-  const handleStartTestRequest = useCallback((test: TestDefinition) => {
-    const existingLock = getTestLock(test.id);
-    if (existingLock) {
-      setLockedState(existingLock);
-      setMode('locked');
-      return;
-    }
-    setSelectedTest(test);
-    setCandidate(null);
-    setRulesError(null);
-    setMode('register');
-  }, []);
+  const handleStartTestRequest = useCallback(
+    (test: TestDefinition) => {
+      const existingLock = getTestLock(test.id);
+      if (existingLock) {
+        setLockedState(existingLock);
+        setMode('locked');
+        return;
+      }
 
-  const handleRegistrationSubmit = (data: CandidateRegistration) => {
-    setCandidate(data);
-    setRulesError(null);
-    setMode('rules');
+      const accountSubmission = myTestResults.find(
+        (r) => r.testId === test.id && r.status !== 'jarayonda'
+      );
+      if (accountSubmission) {
+        setLockedState({
+          status:
+            accountSubmission.status === 'jarayonda' ? 'topshirildi' : accountSubmission.status,
+          telegram: accountSubmission.telegram,
+          name: accountSubmission.name,
+          age: accountSubmission.age,
+          region: accountSubmission.region,
+          district: accountSubmission.district,
+          testId: accountSubmission.testId,
+          testTitle: accountSubmission.testTitle,
+          answers: accountSubmission.answers,
+          questions: test.questions,
+          warnings: accountSubmission.warnings,
+          startedAtMs: accountSubmission.startedAt?.toMillis(),
+          finishedAtMs:
+            accountSubmission.finishedAt?.toMillis() ??
+            accountSubmission.startedAt?.toMillis() ??
+            Date.now(),
+        });
+        setMode('locked');
+        return;
+      }
+
+      setSelectedTest(test);
+      setRegistrationError(null);
+      setRulesError(null);
+
+      if (account) {
+        setCandidate({
+          name: account.name,
+          age: account.age,
+          telegram: account.telegram,
+          region: account.region,
+          district: account.district,
+        });
+        setMode('rules');
+        return;
+      }
+
+      setCandidate(null);
+      setMode('register');
+    },
+    [account, myTestResults]
+  );
+
+  const handleRegistrationSubmit = async (data: CandidateRegistration) => {
+    setIsRegistering(true);
+    setRegistrationError(null);
+    try {
+      const acc = await registerOrBindUserAccount(data);
+      setAccount(acc);
+      await refreshMyHistory(acc.uid);
+      setCandidate({
+        name: acc.name,
+        age: acc.age,
+        telegram: acc.telegram,
+        region: acc.region,
+        district: acc.district,
+      });
+      setRulesError(null);
+      setMode('rules');
+    } catch (error) {
+      setRegistrationError(
+        error instanceof Error ? error.message : "Ro'yxatdan o'tishda xatolik yuz berdi."
+      );
+    } finally {
+      setIsRegistering(false);
+    }
   };
 
   const handleAgreeAndStart = async () => {
@@ -204,7 +336,9 @@ export default function App() {
     const initialDashes = '-'.repeat(selectedTest.questions.length);
 
     try {
+      const uid = await ensureAnonymousAuth();
       await setDoc(resultRef, {
+        uid,
         name: candidate.name,
         age: candidate.age,
         telegram: candidate.telegram,
@@ -249,47 +383,120 @@ export default function App() {
     setLocalSubmissions(getAllTestLocks());
     setCandidate(null);
     setMode('locked');
+    void refreshMyHistory(account?.uid ?? auth.currentUser?.uid);
   };
 
   // --- Mock Flow Handlers ---
-  const handleStartMockRequest = useCallback((mock: MockTest) => {
-    const existingLock = getMockSubmissionLock(mock.id);
-    if (existingLock) {
-      setSelectedMock(mock);
-      setMockCompleteStatus(existingLock.status);
-      setMockCompleteSummary(existingLock.serverSummary ?? null);
-      setMode('mock_complete');
-      const schedule = getMockScheduleInfo(mock, Date.now());
-      if (
-        schedule.areResultsReleased &&
-        !existingLock.serverSummary?.available &&
-        existingLock.submittedAnswers
-      ) {
-        void requestServerMockScore(mock.id, existingLock.submittedAnswers).then((score) => {
-          if (score) {
-            setMockCompleteSummary(score);
-            if (score.available) {
-              setMockSubmissionLock({
-                ...existingLock,
-                serverSummary: score,
-              });
+  const handleStartMockRequest = useCallback(
+    (mock: MockTest) => {
+      const existingLock = getMockSubmissionLock(mock.id);
+      if (existingLock) {
+        setSelectedMock(mock);
+        setMockCompleteStatus(existingLock.status);
+        setMockCompleteSummary(existingLock.serverSummary ?? null);
+        setMode('mock_complete');
+        const schedule = getMockScheduleInfo(mock, Date.now());
+        if (
+          schedule.areResultsReleased &&
+          !existingLock.serverSummary?.available &&
+          existingLock.submittedAnswers
+        ) {
+          void requestServerMockScore(mock.id, existingLock.submittedAnswers).then((score) => {
+            if (score) {
+              setMockCompleteSummary(score);
+              if (score.available) {
+                setMockSubmissionLock({
+                  ...existingLock,
+                  serverSummary: score,
+                });
+              }
             }
-          }
-        });
+          });
+        }
+        return;
       }
-      return;
-    }
-    setSelectedMock(mock);
-    setMockCandidate(null);
-    setMockCompleteSummary(null);
-    setMockError(null);
-    setMode('mock_register');
-  }, []);
 
-  const handleMockRegistrationSubmit = (data: CandidateRegistration) => {
-    setMockCandidate(data);
+      const accountSubmission = myMockResults.find(
+        (r) => r.mockId === mock.id && r.status !== 'jarayonda'
+      );
+      if (accountSubmission) {
+        setSelectedMock(mock);
+        setMockCompleteStatus(
+          accountSubmission.status === 'vaqt tugadi' ? 'vaqt tugadi' : 'topshirildi'
+        );
+        if (typeof accountSubmission.raschScore === 'number') {
+          setMockCompleteSummary({
+            available: true,
+            raschEnabled: true,
+            raschScore: accountSubmission.raschScore,
+            grade: accountSubmission.grade,
+            theta: accountSubmission.theta,
+            thetaSe: accountSubmission.thetaSe,
+            isProvisional: accountSubmission.isProvisional,
+            rawScore: accountSubmission.rawScore,
+            maxRawScore: accountSubmission.maxRawScore,
+            correctCount: accountSubmission.correctCount,
+            incorrectCount: accountSubmission.incorrectCount,
+            totalQuestions: accountSubmission.totalGradedQuestions ?? mock.questions.length,
+            needsManualReview: accountSubmission.needsManualReview,
+          });
+        } else {
+          setMockCompleteSummary(null);
+          const schedule = getMockScheduleInfo(mock, Date.now());
+          if (schedule.areResultsReleased) {
+            void requestServerMockScore(mock.id, accountSubmission.answers).then((score) => {
+              if (score) setMockCompleteSummary(score);
+            });
+          }
+        }
+        setMode('mock_complete');
+        return;
+      }
+
+      setSelectedMock(mock);
+      setMockCompleteSummary(null);
+      setMockError(null);
+
+      if (account) {
+        setMockCandidate({
+          name: account.name,
+          age: account.age,
+          telegram: account.telegram,
+          region: account.region,
+          district: account.district,
+        });
+        setMode('mock_rules');
+        return;
+      }
+
+      setMockCandidate(null);
+      setMode('mock_register');
+    },
+    [account, myMockResults]
+  );
+
+  const handleMockRegistrationSubmit = async (data: CandidateRegistration) => {
+    setIsRegisteringMock(true);
     setMockError(null);
-    setMode('mock_rules');
+    try {
+      const acc = await registerOrBindUserAccount(data);
+      setAccount(acc);
+      await refreshMyHistory(acc.uid);
+      setMockCandidate({
+        name: acc.name,
+        age: acc.age,
+        telegram: acc.telegram,
+        region: acc.region,
+        district: acc.district,
+      });
+      setMode('mock_rules');
+    } catch (error) {
+      setMockError(
+        error instanceof Error ? error.message : "Ro'yxatdan o'tishda xatolik yuz berdi."
+      );
+    } finally {
+      setIsRegisteringMock(false);
+    }
   };
 
   const beginMockSolving = useCallback(
@@ -341,7 +548,9 @@ export default function App() {
 
       const docId = getMockResultDocId(targetMock.id, cand.telegram);
       try {
+        const uid = await ensureAnonymousAuth();
         await setDoc(doc(db, 'mockResults', docId), {
+          uid,
           mockId: targetMock.id,
           mockTitle: targetMock.title,
           name: cand.name,
@@ -465,6 +674,7 @@ export default function App() {
             setMockCompleteSummary(serverSummary ?? null);
             setMockCandidate(null);
             setMode('mock_complete');
+            void refreshMyHistory(account?.uid ?? auth.currentUser?.uid);
           }}
         />
       </ErrorBoundary>
@@ -489,8 +699,10 @@ export default function App() {
           settings={settings}
           eventsCount={events.length}
           theme={theme}
+          account={account}
           onToggleTheme={toggleTheme}
           onSelectTab={handleSelectTab}
+          onOpenProfile={() => setProfileOpen(true)}
         />
 
         <main className="flex-1">
@@ -505,12 +717,16 @@ export default function App() {
 
           {(mode === 'register' || mode === 'rules') && (
             <>
-              <RegistrationForm
-                selectedTest={selectedTest}
-                initialData={candidate}
-                onSubmit={handleRegistrationSubmit}
-                onBackToHome={goToHome}
-              />
+              {mode === 'register' && (
+                <RegistrationForm
+                  selectedTest={selectedTest}
+                  initialData={candidate}
+                  submitError={registrationError}
+                  isSubmitting={isRegistering}
+                  onSubmit={handleRegistrationSubmit}
+                  onBackToHome={goToHome}
+                />
+              )}
               {mode === 'rules' && candidate && (
                 <RulesModal
                   candidateName={candidate.name}
@@ -520,7 +736,12 @@ export default function App() {
                   onAgreeAndStart={() => void handleAgreeAndStart()}
                   onCancel={() => {
                     setRulesError(null);
-                    setMode('register');
+                    if (account) {
+                      setMode('public');
+                      setActiveTab('tests');
+                    } else {
+                      setMode('register');
+                    }
                   }}
                 />
               )}
@@ -529,15 +750,18 @@ export default function App() {
 
           {(mode === 'mock_register' || mode === 'mock_rules') && selectedMock && (
             <>
-              <MockRegistrationForm
-                mock={selectedMock}
-                submitError={mockError}
-                onSubmit={handleMockRegistrationSubmit}
-                onBack={() => {
-                  setMode('public');
-                  setActiveTab('mock');
-                }}
-              />
+              {mode === 'mock_register' && (
+                <MockRegistrationForm
+                  mock={selectedMock}
+                  submitError={mockError}
+                  isSubmitting={isRegisteringMock}
+                  onSubmit={handleMockRegistrationSubmit}
+                  onBack={() => {
+                    setMode('public');
+                    setActiveTab('mock');
+                  }}
+                />
+              )}
               {mode === 'mock_rules' && mockCandidate && (
                 <MockRulesModal
                   candidateName={mockCandidate.name}
@@ -548,7 +772,12 @@ export default function App() {
                   onAgreeAndStart={() => void handleMockAgreeAndStart()}
                   onCancel={() => {
                     setMockError(null);
-                    setMode('mock_register');
+                    if (account) {
+                      setMode('public');
+                      setActiveTab('mock');
+                    } else {
+                      setMode('mock_register');
+                    }
                   }}
                 />
               )}
@@ -662,14 +891,17 @@ export default function App() {
               mocksCount={publicMocks.length}
               courses={courses}
               events={events}
+              account={account}
               onStartTest={handleStartTestRequest}
               onSelectTab={handleSelectTab}
+              onOpenProfile={() => setProfileOpen(true)}
             />
           )}
 
           {mode === 'public' && activeTab === 'tests' && (
             <TestsSection
               tests={allTests}
+              myTestResults={myTestResults}
               onStartTest={handleStartTestRequest}
               onViewLockedResult={(lock) => {
                 setLockedState(lock);
@@ -684,6 +916,8 @@ export default function App() {
               subjects={mockSubjects}
               mocks={publicMocks}
               selectedSubjectId={selectedSubjectId}
+              account={account}
+              myMockResults={myMockResults}
               onSelectSubject={setSelectedSubjectId}
               onStartMock={handleStartMockRequest}
               onBackToHome={goToHome}
@@ -696,6 +930,22 @@ export default function App() {
 
           {mode === 'public' && activeTab === 'events' && (
             <EventsSection events={events} onBackToHome={goToHome} />
+          )}
+
+          {mode === 'public' && activeTab === 'my_results' && (
+            <MyResultsSection
+              account={account}
+              myTestResults={myTestResults}
+              myMockResults={myMockResults}
+              localSubmissions={localSubmissions}
+              allTests={allTests}
+              publicMocks={publicMocks}
+              footerText={settings.footerText}
+              onOpenProfile={() => setProfileOpen(true)}
+              onGoToTests={() => handleSelectTab('tests')}
+              onGoToMocks={() => handleSelectTab('mock')}
+              onBackToHome={goToHome}
+            />
           )}
 
           {mode === 'public' && activeTab === 'users' && (
@@ -717,6 +967,26 @@ export default function App() {
           onOpenAdmin={handleOpenAdmin}
           onSelectTab={handleSelectTab}
         />
+
+        {profileOpen && account && (
+          <ProfileModal
+            account={account}
+            onUpdated={(nextAccount) => setAccount(nextAccount)}
+            onSignedOut={() => {
+              setProfileOpen(false);
+              setAccount(null);
+              setMyTestResults([]);
+              setMyMockResults([]);
+              setLocalSubmissions(getAllTestLocks());
+              setCandidate(null);
+              setMockCandidate(null);
+              setMode('public');
+              setActiveTab('home');
+            }}
+            onOpenMyResults={() => handleSelectTab('my_results')}
+            onClose={() => setProfileOpen(false)}
+          />
+        )}
       </div>
     </ErrorBoundary>
   );

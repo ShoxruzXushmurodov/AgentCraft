@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, ArrowRight, AlertCircle } from 'lucide-react';
+import { ArrowLeft, ArrowRight, AlertCircle, Loader2 } from 'lucide-react';
 import {
   UZBEKISTAN_REGIONS,
   VALIDATION_LIMITS,
@@ -11,7 +11,8 @@ interface RegistrationFormProps {
   selectedTest: TestDefinition;
   initialData?: CandidateRegistration | null;
   submitError?: string | null;
-  onSubmit: (data: CandidateRegistration) => void;
+  isSubmitting?: boolean;
+  onSubmit: (data: CandidateRegistration) => void | Promise<void>;
   onBackToHome: () => void;
 }
 
@@ -27,6 +28,7 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
   selectedTest,
   initialData,
   submitError,
+  isSubmitting = false,
   onSubmit,
   onBackToHome,
 }) => {
@@ -318,10 +320,20 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
             <div className="pt-2">
               <button
                 type="submit"
-                className="w-full min-h-[52px] px-6 py-3.5 rounded-xl bg-[#0F5257] hover:bg-[#0A3D41] active:scale-[0.99] text-white font-semibold text-base sm:text-lg inline-flex items-center justify-center gap-2 transition-all cursor-pointer"
+                disabled={isSubmitting}
+                className="w-full min-h-[52px] px-6 py-3.5 rounded-xl bg-[#0F5257] hover:bg-[#0A3D41] disabled:opacity-60 disabled:cursor-not-allowed active:scale-[0.99] text-white font-semibold text-base sm:text-lg inline-flex items-center justify-center gap-2 transition-all cursor-pointer"
               >
-                <span>Testni boshlash</span>
-                <ArrowRight className="w-5 h-5" aria-hidden="true" />
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+                    <span>Akkaunt tekshirilmoqda...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Testni boshlash</span>
+                    <ArrowRight className="w-5 h-5" aria-hidden="true" />
+                  </>
+                )}
               </button>
             </div>
           </form>
