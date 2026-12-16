@@ -67,6 +67,9 @@ export interface MockTest {
   minAge?: number | null;
   maxAge?: number | null;
   startsAtMs?: number | null;
+  entryEndsAtMs?: number | null;
+  closesAtMs?: number | null;
+  resultsReleaseAtMs?: number | null;
   liveStartedAtMs?: number | null;
   resultsPublished: boolean;
   raschConfig?: RaschConfig;

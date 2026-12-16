@@ -13,6 +13,7 @@ import { ArrowLeft, Clock, Users } from 'lucide-react';
 import { db, fetchServerClockMs } from '../firebase';
 import { mapMockTestDoc } from '../mockFirebase';
 import type { MockTest } from '../types/mock';
+import { formatTashkentTime } from '../utils/mockSchedule';
 
 interface MockWaitingRoomProps {
   mock: MockTest;
@@ -168,6 +169,13 @@ export const MockWaitingRoom: React.FC<MockWaitingRoomProps> = ({
           <p className="text-4xl sm:text-5xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
             {formatCountdown(remainingSeconds)}
           </p>
+          {liveMock.entryEndsAtMs && liveMock.closesAtMs && (
+            <p className="text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 pt-1">
+              Kirish oynasi (Toshkent): {formatTashkentTime(liveMock.startsAtMs)} –{' '}
+              {formatTashkentTime(liveMock.entryEndsAtMs)} · Yopilish:{' '}
+              {formatTashkentTime(liveMock.closesAtMs)}
+            </p>
+          )}
         </div>
 
         <div className="inline-flex items-center gap-2.5 text-base font-semibold text-slate-700 dark:text-slate-200">

@@ -46,6 +46,7 @@ import {
   fetchMockSubjects,
   fetchPublicMocks,
   getMockResultDocId,
+  requestServerMockScore,
   type ServerMockScoreResponse,
 } from './mockFirebase';
 import {
@@ -53,7 +54,8 @@ import {
   type MockSubject,
   type MockTest,
 } from './types/mock';
-import { getMockSubmissionLock } from './utils/mockStorage';
+import { formatTashkentTime, getMockScheduleInfo } from './utils/mockSchedule';
+import { getMockSubmissionLock, setMockSubmissionLock } from './utils/mockStorage';
 import {
   getAllTestLocks,
   getStoredTheme,
@@ -257,6 +259,24 @@ export default function App() {
       setMockCompleteStatus(existingLock.status);
       setMockCompleteSummary(existingLock.serverSummary ?? null);
       setMode('mock_complete');
+      const schedule = getMockScheduleInfo(mock, Date.now());
+      if (
+        schedule.areResultsReleased &&
+        !existingLock.serverSummary?.available &&
+        existingLock.submittedAnswers
+      ) {
+        void requestServerMockScore(mock.id, existingLock.submittedAnswers).then((score) => {
+          if (score) {
+            setMockCompleteSummary(score);
+            if (score.available) {
+              setMockSubmissionLock({
+                ...existingLock,
+                serverSummary: score,
+              });
+            }
+          }
+        });
+      }
       return;
     }
     setSelectedMock(mock);
@@ -280,10 +300,38 @@ export default function App() {
       let remainingSec = targetMock.durationMinutes * 60;
       if (targetMock.mode === 'jonli') {
         const nowMs = serverNowMs ?? (await fetchServerClockMs());
-        const startAnchorMs = targetMock.liveStartedAtMs ?? targetMock.startsAtMs ?? nowMs;
-        const endMs = startAnchorMs + targetMock.durationMinutes * 60_000;
-        remainingSec = Math.max(0, Math.floor((endMs - nowMs) / 1000));
-        if (remainingSec <= 0 || targetMock.status === 'closed') {
+        const schedule = getMockScheduleInfo(targetMock, nowMs);
+
+        if (schedule.isClosedForAll || targetMock.status === 'closed') {
+          setMockError("Ushbu jonli mock yopilgan.");
+          setMode('mock_rules');
+          setIsStartingMock(false);
+          return;
+        }
+        if (!schedule.canNewCandidateEnter) {
+          setMockError(
+            `Kirish vaqti tugagan (${formatTashkentTime(targetMock.startsAtMs)}–${formatTashkentTime(targetMock.entryEndsAtMs)} Toshkent vaqti).`
+          );
+          setMode('mock_rules');
+          setIsStartingMock(false);
+          return;
+        }
+
+        if (targetMock.closesAtMs) {
+          remainingSec = Math.max(
+            0,
+            Math.min(
+              targetMock.durationMinutes * 60,
+              Math.floor((targetMock.closesAtMs - nowMs) / 1000)
+            )
+          );
+        } else {
+          const startAnchorMs = targetMock.liveStartedAtMs ?? targetMock.startsAtMs ?? nowMs;
+          const endMs = startAnchorMs + targetMock.durationMinutes * 60_000;
+          remainingSec = Math.max(0, Math.floor((endMs - nowMs) / 1000));
+        }
+
+        if (remainingSec <= 0) {
           setMockError("Ushbu jonli mockning vaqti tugagan.");
           setMode('mock_rules');
           setIsStartingMock(false);
@@ -342,18 +390,22 @@ export default function App() {
 
     if (selectedMock.mode === 'jonli') {
       const serverNowMs = await fetchServerClockMs();
-      if (selectedMock.status === 'closed') {
+      const schedule = getMockScheduleInfo(selectedMock, serverNowMs);
+
+      if (schedule.isClosedForAll || selectedMock.status === 'closed') {
         setMockError("Ushbu jonli mock yopilgan.");
         setIsStartingMock(false);
         return;
       }
-      const isLiveYet =
-        selectedMock.status === 'live' ||
-        (selectedMock.startsAtMs !== null &&
-          selectedMock.startsAtMs !== undefined &&
-          serverNowMs >= selectedMock.startsAtMs);
+      if (!schedule.canNewCandidateEnter) {
+        setMockError(
+          `Kirish vaqti tugagan (${formatTashkentTime(selectedMock.startsAtMs)}–${formatTashkentTime(selectedMock.entryEndsAtMs)} Toshkent vaqti).`
+        );
+        setIsStartingMock(false);
+        return;
+      }
 
-      if (!isLiveYet) {
+      if (schedule.phase === 'before_entry') {
         setIsStartingMock(false);
         setMode('mock_waiting');
         return;
@@ -549,8 +601,13 @@ export default function App() {
                   </h1>
                   <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
                     {mockCompleteSummary?.available
-                      ? "Dastlabki Rasch 1PL natijangiz serverda hisoblandi. Yakuniy reyting va kalibratsiya admin e'lon qilganidan so'ng \"Natijani ko'rish\" bo'limida yangilanadi."
-                      : "Barcha javoblaringiz tizimga yozildi. Natijalar admin tomonidan tekshirilib e'lon qilingach, Mocklar bo'limida \"Natijani ko'rish\" tugmasi orqali balingiz, darajangiz va o'rningizni ko'rishingiz mumkin."}
+                      ? "Rasch 1PL natijangiz serverda hisoblandi. Umumiy reyting va kalibratsiya ko'rsatkichlari \"Natijani ko'rish (Rasch)\" bo'limida ham ko'rinadi."
+                      : mockCompleteSummary?.message
+                        ? mockCompleteSummary.message
+                        : selectedMock?.resultsReleaseAtMs &&
+                            Date.now() < selectedMock.resultsReleaseAtMs
+                          ? `Barcha javoblaringiz saqlandi. Barcha ishtirokchilarning javoblari va Rasch 1PL natijalari Toshkent vaqti bilan soat ${formatTashkentTime(selectedMock.resultsReleaseAtMs)} dan keyin e'lon qilinadi.`
+                          : "Barcha javoblaringiz tizimga yozildi. Natijalar admin tomonidan tekshirilib e'lon qilingach, Mocklar bo'limida \"Natijani ko'rish\" tugmasi orqali balingiz, darajangiz va o'rningizni ko'rishingiz mumkin."}
                   </p>
                 </div>
 

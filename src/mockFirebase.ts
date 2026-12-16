@@ -24,6 +24,10 @@ import {
   ONA_TILI_10_VARIANT_MOCK_ID,
 } from './data/onaTili10VariantMock';
 import {
+  ONA_TILI_6_VARIANT_MOCK,
+  ONA_TILI_6_VARIANT_MOCK_ID,
+} from './data/onaTili6VariantMock';
+import {
   DEFAULT_MOCK_SUBJECT,
   type MockAnswerValue,
   type MockCalibrationDoc,
@@ -77,6 +81,10 @@ export function mapMockTestDoc(id: string, data: Record<string, unknown>): MockT
     minAge: typeof data.minAge === 'number' ? data.minAge : null,
     maxAge: typeof data.maxAge === 'number' ? data.maxAge : null,
     startsAtMs: data.startsAt instanceof Timestamp ? data.startsAt.toMillis() : null,
+    entryEndsAtMs: data.entryEndsAt instanceof Timestamp ? data.entryEndsAt.toMillis() : null,
+    closesAtMs: data.closesAt instanceof Timestamp ? data.closesAt.toMillis() : null,
+    resultsReleaseAtMs:
+      data.resultsReleaseAt instanceof Timestamp ? data.resultsReleaseAt.toMillis() : null,
     liveStartedAtMs:
       data.liveStartedAt instanceof Timestamp ? data.liveStartedAt.toMillis() : null,
     resultsPublished: Boolean(data.resultsPublished ?? false),
@@ -90,6 +98,11 @@ export function mapMockTestDoc(id: string, data: Record<string, unknown>): MockT
   };
 }
 
+const BUILTIN_PUBLIC_MOCKS: MockTest[] = [
+  ONA_TILI_6_VARIANT_MOCK,
+  ONA_TILI_10_VARIANT_MOCK,
+];
+
 export async function fetchPublicMocks(): Promise<MockTest[]> {
   try {
     const q = query(
@@ -102,12 +115,12 @@ export async function fetchPublicMocks(): Promise<MockTest[]> {
       .map((d) => mapMockTestDoc(d.id, d.data() as Record<string, unknown>))
       .sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0));
 
-    const alreadyInList = list.some((m) => m.id === ONA_TILI_10_VARIANT_MOCK_ID);
-    if (!alreadyInList) {
+    for (const builtinMock of BUILTIN_PUBLIC_MOCKS) {
+      if (list.some((m) => m.id === builtinMock.id)) continue;
       try {
-        const directSnap = await getDoc(doc(db, 'mockTests', ONA_TILI_10_VARIANT_MOCK_ID));
+        const directSnap = await getDoc(doc(db, 'mockTests', builtinMock.id));
         if (!directSnap.exists()) {
-          list.push(ONA_TILI_10_VARIANT_MOCK);
+          list.push(builtinMock);
         } else {
           const mapped = mapMockTestDoc(
             directSnap.id,
@@ -120,14 +133,14 @@ export async function fetchPublicMocks(): Promise<MockTest[]> {
       } catch (directErr: unknown) {
         const code = (directErr as { code?: string } | null)?.code;
         if (code !== 'permission-denied') {
-          list.push(ONA_TILI_10_VARIANT_MOCK);
+          list.push(builtinMock);
         }
         // permission-denied means document exists in Firestore with status == 'draft'
       }
     }
     return list;
   } catch {
-    return [ONA_TILI_10_VARIANT_MOCK];
+    return [...BUILTIN_PUBLIC_MOCKS];
   }
 }
 
@@ -135,6 +148,9 @@ export async function fetchAllMocksAdmin(): Promise<MockTest[]> {
   const q = query(collection(db, 'mockTests'), orderBy('createdAt', 'desc'), limit(100));
   const snap = await getDocs(q);
   const list = snap.docs.map((d) => mapMockTestDoc(d.id, d.data() as Record<string, unknown>));
+  if (!list.some((m) => m.id === ONA_TILI_6_VARIANT_MOCK_ID)) {
+    list.push(ONA_TILI_6_VARIANT_MOCK);
+  }
   if (!list.some((m) => m.id === ONA_TILI_10_VARIANT_MOCK_ID)) {
     list.push(ONA_TILI_10_VARIANT_MOCK);
   }
@@ -262,6 +278,7 @@ export async function fetchMockPublicResult(
 
 export interface ServerMockScoreResponse {
   available: boolean;
+  releaseAtMs?: number;
   message?: string;
   raschEnabled?: boolean;
   raschScore?: number;

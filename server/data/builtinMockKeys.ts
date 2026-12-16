@@ -77,4 +77,89 @@ export const BUILTIN_MOCK_KEYS: Record<string, Record<string, MockKeyEntry>> = {
     // 45-savol: Esse (qo'lda baholanadi)
     q45: { acceptableAnswers: [] },
   },
+
+  ona_tili_6_variant: {
+    q1: { correctOption: 'B' },
+    q2: { correctOption: 'C' },
+    q3: { correctOption: 'A' },
+    q4: { correctOption: 'D' },
+    q5: { correctOption: 'C' },
+    q6: { correctOption: 'A' },
+    q7: { correctOption: 'B' },
+    q8: { correctOption: 'D' },
+    q9: { correctOption: 'B' },
+    q10: { correctOption: 'C' },
+    q11: { correctOption: 'D' },
+    q12: { correctOption: 'B' },
+    q13: { correctOption: 'C' },
+    q14: { correctOption: 'A' },
+    q15: { correctOption: 'C' },
+    q16: { correctOption: 'B' },
+    q17: { correctOption: 'B' },
+    q18: { correctOption: 'B' },
+    q19: { correctOption: 'C' },
+    q20: { correctOption: 'D' },
+    q21: { correctOption: 'D' },
+    q22: { correctOption: 'C' },
+    q23: { correctOption: 'B' },
+    q24: { correctOption: 'B' },
+    q25: { correctOption: 'B' },
+    q26: { correctOption: 'C' },
+    q27: { correctOption: 'B' },
+    q28: { correctOption: 'C' },
+    q29: { correctOption: 'C' },
+    q30: { correctOption: 'B' },
+    q31: { correctOption: 'A' },
+    q32: { correctOption: 'B' },
+
+    // Moslashtirish (33-35)
+    q33: { correctOption: 'A' },
+    q34: { correctOption: 'D' },
+    q35: { correctOption: 'B' },
+
+    // Qisqa yozma (36-39)
+    q36: { acceptableAnswers: ['Ko‘ngil', "Ko'ngil"] },
+    q37: {
+      acceptableAnswers: [
+        'Hind donishmandi shunday naql qiladi: «Oqilona suhbatlashishning sharti ikkita yoqimli gap hisoblanadi, ...»',
+        'Hind donishmandi shunday naql qiladi: "Oqilona suhbatlashishning sharti ikkita yoqimli gap hisoblanadi, ..."',
+        'Hind donishmandi shunday naql qiladi: «Oqilona suhbatlashishning sharti ikkita yoqimli gap hisoblanadi, …»',
+        'Hind donishmandi shunday naql qiladi: «Oqilona suhbatlashishning sharti ikkita yoqimli gapir, xushomad qilma; faxrlanib so‘zla, maqtanma.»',
+      ],
+    },
+    q38: { acceptableAnswers: ['-chan', 'chan'] },
+    q39: {
+      acceptableAnswers: [
+        '«ma’nodosh so‘zlar»',
+        "«ma'nodosh so'zlar»",
+        'ma’nodosh so‘zlar',
+        "ma'nodosh so'zlar",
+      ],
+    },
+
+    // Ikki qismli yozma (40-44)
+    q40: {
+      acceptableAnswersA: ['ham'],
+      acceptableAnswersB: ['ham'],
+    },
+    q41: {
+      acceptableAnswersA: ['1 va 2', '1, 2', '1va2', '1-2'],
+      acceptableAnswersB: ['3 va 4', '3, 4', '3va4', '3-4'],
+    },
+    q42: {
+      acceptableAnswersA: ['Foilotun'],
+      acceptableAnswersB: ['Maf’uvlu', "Maf'uvlu", 'Mafuvlu', 'Maf‘uvlu'],
+    },
+    q43: {
+      acceptableAnswersA: ['ol', '-ol'],
+      acceptableAnswersB: ['Muqayyad qofiya', 'muqayyad'],
+    },
+    q44: {
+      acceptableAnswersA: ['Ruboiy'],
+      acceptableAnswersB: ['Do‘st', "Do'st"],
+    },
+
+    // 45-savol: Esse (qo'lda baholanadi)
+    q45: { acceptableAnswers: [] },
+  },
 };

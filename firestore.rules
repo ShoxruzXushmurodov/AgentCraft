@@ -191,7 +191,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'title', 'subjectId', 'subjectName', 'mode', 'status',
-          'durationMinutes', 'minAge', 'maxAge', 'startsAt', 'liveStartedAt',
+          'durationMinutes', 'minAge', 'maxAge', 'startsAt', 'entryEndsAt',
+          'closesAt', 'resultsReleaseAt', 'liveStartedAt',
           'resultsPublished', 'raschConfig', 'passages', 'questions', 'createdAt', 'updatedAt'
         ])
         && data.title is string && data.title.size() >= 3 && data.title.size() <= 160
@@ -200,6 +201,9 @@ service cloud.firestore {
         && data.mode is string && data.mode in ['jonli', 'mashq']
         && data.status is string && data.status in ['draft', 'upcoming', 'live', 'closed']
         && data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 300
+        && (!('entryEndsAt' in data) || data.entryEndsAt == null || data.entryEndsAt is timestamp)
+        && (!('closesAt' in data) || data.closesAt == null || data.closesAt is timestamp)
+        && (!('resultsReleaseAt' in data) || data.resultsReleaseAt == null || data.resultsReleaseAt is timestamp)
         && data.resultsPublished is bool
         && (!('raschConfig' in data) || data.raschConfig is map)
         && data.passages is list && data.passages.size() <= 20

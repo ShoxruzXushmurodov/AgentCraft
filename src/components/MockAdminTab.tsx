@@ -38,6 +38,7 @@ import {
   type RaschConfig,
 } from '../../shared/rasch';
 import { ONA_TILI_10_VARIANT_MOCK_ID } from '../data/onaTili10VariantMock';
+import { ONA_TILI_6_VARIANT_MOCK_ID } from '../data/onaTili6VariantMock';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   fetchAdminBuiltinKeys,
@@ -290,7 +291,10 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
     setIsLoadingMockKey(true);
     try {
       const k = await fetchMockKeyAdmin(m.id);
-      if (Object.keys(k.keys).length === 0 && m.id === ONA_TILI_10_VARIANT_MOCK_ID) {
+      if (
+        Object.keys(k.keys).length === 0 &&
+        (m.id === ONA_TILI_10_VARIANT_MOCK_ID || m.id === ONA_TILI_6_VARIANT_MOCK_ID)
+      ) {
         const builtin = await fetchAdminBuiltinKeys(m.id);
         setKeyMap(builtin ?? {});
       } else {
@@ -303,13 +307,13 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
     }
   };
 
-  const handleLoadBuiltin10VariantKeys = async () => {
+  const handleLoadBuiltinVariantKeys = async (targetMockId: string, label: string) => {
     setIsLoadingMockKey(true);
     try {
-      const builtin = await fetchAdminBuiltinKeys(ONA_TILI_10_VARIANT_MOCK_ID);
+      const builtin = await fetchAdminBuiltinKeys(targetMockId);
       if (builtin) {
         setKeyMap(builtin);
-        onNotify("10-variant javoblar kaliti (1–44, 36-savol aniqlashtirish uchun bo'sh) yuklandi. Saqlash tugmasini bosing.");
+        onNotify(`${label} yuklandi. Saqlash tugmasini bosing.`);
       } else {
         onNotify("Ichki kalit topilmadi.");
       }
@@ -649,6 +653,15 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
         minAge: minAgeNum,
         maxAge: maxAgeNum,
         startsAt: startsAtTs,
+        ...(existingMock?.entryEndsAtMs
+          ? { entryEndsAt: Timestamp.fromMillis(existingMock.entryEndsAtMs) }
+          : {}),
+        ...(existingMock?.closesAtMs
+          ? { closesAt: Timestamp.fromMillis(existingMock.closesAtMs) }
+          : {}),
+        ...(existingMock?.resultsReleaseAtMs
+          ? { resultsReleaseAt: Timestamp.fromMillis(existingMock.resultsReleaseAtMs) }
+          : {}),
         liveStartedAt:
           mockStatus === 'live'
             ? existingMock?.liveStartedAtMs
@@ -705,6 +718,11 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
         minAge: m.minAge ?? null,
         maxAge: m.maxAge ?? null,
         startsAt: m.startsAtMs ? Timestamp.fromMillis(m.startsAtMs) : null,
+        ...(m.entryEndsAtMs ? { entryEndsAt: Timestamp.fromMillis(m.entryEndsAtMs) } : {}),
+        ...(m.closesAtMs ? { closesAt: Timestamp.fromMillis(m.closesAtMs) } : {}),
+        ...(m.resultsReleaseAtMs
+          ? { resultsReleaseAt: Timestamp.fromMillis(m.resultsReleaseAtMs) }
+          : {}),
         liveStartedAt: patch.liveStartedAt ?? (m.liveStartedAtMs ? Timestamp.fromMillis(m.liveStartedAtMs) : null),
         resultsPublished: patch.resultsPublished ?? m.resultsPublished,
         passages: m.passages,
@@ -767,7 +785,11 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
     void fetchMockKeyAdmin(selectedResultsMockId)
       .then(async (k) => {
         if (!active) return;
-        if (Object.keys(k.keys).length === 0 && selectedResultsMockId === ONA_TILI_10_VARIANT_MOCK_ID) {
+        if (
+          Object.keys(k.keys).length === 0 &&
+          (selectedResultsMockId === ONA_TILI_10_VARIANT_MOCK_ID ||
+            selectedResultsMockId === ONA_TILI_6_VARIANT_MOCK_ID)
+        ) {
           const builtin = await fetchAdminBuiltinKeys(selectedResultsMockId);
           if (active) setResultsKeyMap(builtin ?? {});
         } else {
@@ -1363,10 +1385,29 @@ export const MockAdminTab: React.FC<MockAdminTabProps> = ({
                 {editingMockId === ONA_TILI_10_VARIANT_MOCK_ID && (
                   <button
                     type="button"
-                    onClick={() => void handleLoadBuiltin10VariantKeys()}
+                    onClick={() =>
+                      void handleLoadBuiltinVariantKeys(
+                        ONA_TILI_10_VARIANT_MOCK_ID,
+                        "10-variant javoblar kaliti (1–44, 36-savol aniqlashtirish uchun bo'sh)"
+                      )
+                    }
                     className="min-h-[40px] px-3.5 rounded-lg border border-[#0F5257] dark:border-[#5EC2C7] text-[#0F5257] dark:text-[#5EC2C7] text-xs font-semibold cursor-pointer"
                   >
                     10-variant kalitlarini tiklash (1–44)
+                  </button>
+                )}
+                {editingMockId === ONA_TILI_6_VARIANT_MOCK_ID && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleLoadBuiltinVariantKeys(
+                        ONA_TILI_6_VARIANT_MOCK_ID,
+                        '6-variant javoblar kaliti (1–44)'
+                      )
+                    }
+                    className="min-h-[40px] px-3.5 rounded-lg border border-[#0F5257] dark:border-[#5EC2C7] text-[#0F5257] dark:text-[#5EC2C7] text-xs font-semibold cursor-pointer"
+                  >
+                    6-variant kalitlarini tiklash (1–44)
                   </button>
                 )}
               </div>

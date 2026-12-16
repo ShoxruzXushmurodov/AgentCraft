@@ -20,6 +20,7 @@ export interface MockSubmissionLock {
   name: string;
   status: 'topshirildi' | 'vaqt tugadi';
   finishedAtMs: number;
+  submittedAnswers?: Record<string, MockAnswerValue>;
   serverSummary?: ServerMockScoreResponse | null;
 }
 

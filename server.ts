@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import { ONA_TILI_10_VARIANT_MOCK, ONA_TILI_10_VARIANT_MOCK_ID } from './src/data/onaTili10VariantMock.ts';
+import { ONA_TILI_6_VARIANT_MOCK, ONA_TILI_6_VARIANT_MOCK_ID } from './src/data/onaTili6VariantMock.ts';
 import {
   DEFAULT_RASCH_CONFIG,
   calibrateRaschCohort,
@@ -62,6 +63,9 @@ function normalizeMockFromRest(
     minAge: typeof data.minAge === 'number' ? data.minAge : null,
     maxAge: typeof data.maxAge === 'number' ? data.maxAge : null,
     startsAtMs: typeof data.startsAt === 'number' ? data.startsAt : null,
+    entryEndsAtMs: typeof data.entryEndsAt === 'number' ? data.entryEndsAt : null,
+    closesAtMs: typeof data.closesAt === 'number' ? data.closesAt : null,
+    resultsReleaseAtMs: typeof data.resultsReleaseAt === 'number' ? data.resultsReleaseAt : null,
     liveStartedAtMs: typeof data.liveStartedAt === 'number' ? data.liveStartedAt : null,
     resultsPublished: Boolean(data.resultsPublished ?? false),
     raschConfig: data.raschConfig
@@ -131,10 +135,23 @@ async function startServer(): Promise<void> {
         mock = normalizeMockFromRest(remoteMockDoc.id, remoteMockDoc.data);
       } else if (mockId === ONA_TILI_10_VARIANT_MOCK_ID) {
         mock = ONA_TILI_10_VARIANT_MOCK;
+      } else if (mockId === ONA_TILI_6_VARIANT_MOCK_ID) {
+        mock = ONA_TILI_6_VARIANT_MOCK;
       }
 
       if (!mock) {
         res.status(404).json({ error: 'Mock topilmadi.' });
+        return;
+      }
+
+      // Enforce post-23:00 Tashkent release lock for scheduled live mocks
+      if (mock.resultsReleaseAtMs && Date.now() < mock.resultsReleaseAtMs && !mock.resultsPublished) {
+        res.json({
+          available: false,
+          releaseAtMs: mock.resultsReleaseAtMs,
+          message:
+            "Barcha ishtirokchilarning javoblari va Rasch 1PL natijalari Toshkent vaqti bilan soat 23:00 dan keyin e'lon qilinadi.",
+        });
         return;
       }
 
@@ -262,6 +279,8 @@ async function startServer(): Promise<void> {
           mock = normalizeMockFromRest(mockDoc.id, mockDoc.data);
         } else if (mockId === ONA_TILI_10_VARIANT_MOCK_ID) {
           mock = { ...ONA_TILI_10_VARIANT_MOCK };
+        } else if (mockId === ONA_TILI_6_VARIANT_MOCK_ID) {
+          mock = { ...ONA_TILI_6_VARIANT_MOCK };
         } else {
           res.status(404).json({ error: 'Mock topilmadi.' });
           return;
@@ -286,6 +305,11 @@ async function startServer(): Promise<void> {
             minAge: mock.minAge ?? null,
             maxAge: mock.maxAge ?? null,
             startsAt: toTimestampDate(mock.startsAtMs),
+            ...(mock.entryEndsAtMs ? { entryEndsAt: toTimestampDate(mock.entryEndsAtMs) } : {}),
+            ...(mock.closesAtMs ? { closesAt: toTimestampDate(mock.closesAtMs) } : {}),
+            ...(mock.resultsReleaseAtMs
+              ? { resultsReleaseAt: toTimestampDate(mock.resultsReleaseAtMs) }
+              : {}),
             liveStartedAt: toTimestampDate(mock.liveStartedAtMs),
             resultsPublished: shouldPublish,
             raschConfig: effectiveConfig,

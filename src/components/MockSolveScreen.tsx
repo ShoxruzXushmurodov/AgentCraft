@@ -23,6 +23,7 @@ import {
 } from '../mockFirebase';
 import type { MockAnswerValue, MockPassage, MockQuestion, MockTest } from '../types/mock';
 import { clearMockDraft, saveMockDraft, setMockSubmissionLock } from '../utils/mockStorage';
+import { FormattedText } from './FormattedText';
 
 interface MockSolveScreenProps {
   mock: MockTest;
@@ -172,6 +173,7 @@ export const MockSolveScreen: React.FC<MockSolveScreenProps> = ({
         name: candidate.name,
         status,
         finishedAtMs: Date.now(),
+        submittedAnswers: finalAnswers,
         serverSummary,
       });
 
@@ -662,7 +664,7 @@ export const MockSolveScreen: React.FC<MockSolveScreenProps> = ({
                   Savol #{currentQuestion.order} · {currentQuestion.points} ball
                 </p>
                 <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 leading-snug">
-                  {currentQuestion.prompt}
+                  <FormattedText text={currentQuestion.prompt} />
                 </h1>
               </div>
 
@@ -706,7 +708,7 @@ export const MockSolveScreen: React.FC<MockSolveScreenProps> = ({
                   </div>
                 ) : (
                   <p className="whitespace-pre-line font-medium">
-                    {currentQuestion.extraBlock.content}
+                    <FormattedText text={currentQuestion.extraBlock.content} />
                   </p>
                 )}
               </div>
@@ -737,8 +739,8 @@ export const MockSolveScreen: React.FC<MockSolveScreenProps> = ({
                       >
                         {letter}
                       </span>
-                      <span className="flex-1 text-base leading-snug">
-                        {currentQuestion.options?.[letter]}
+                      <span className="flex-1 text-base leading-snug whitespace-pre-line">
+                        <FormattedText text={currentQuestion.options?.[letter] ?? ''} />
                       </span>
                       {selected && (
                         <Check
